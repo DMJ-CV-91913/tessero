@@ -1171,8 +1171,10 @@ static int r_histogram2d(const void *ctx, const tsr_arg *args, int nargs, tsr_re
         else {
             x0 = x1 = x[0]; y0 = y1 = y[0];
             for (int64_t i = 1; i < nx; i++) {
-                if (x[i] < x0) x0 = x[i]; if (x[i] > x1) x1 = x[i];
-                if (y[i] < y0) y0 = y[i]; if (y[i] > y1) y1 = y[i];
+                if (x[i] < x0) x0 = x[i];
+                if (x[i] > x1) x1 = x[i];
+                if (y[i] < y0) y0 = y[i];
+                if (y[i] > y1) y1 = y[i];
             }
         }
     }

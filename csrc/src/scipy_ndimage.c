@@ -355,8 +355,9 @@ static int r_binary_hit_or_miss(const void *ctx, const tsr_arg *args, int nargs,
     if (nargs > 2 && args[2].kind == 3) se_mask3(&args[2], s2);
     else for (int k = 0; k < 9; k++) s2[k] = !s1[k];          /* default structure2 = logical_not(structure1) */
     int64_t ti; double *in = fn_arg_doubles(&args[0], &ti); if (!in) return TSR_ENOMEM;
-    uint8_t *img = (uint8_t *)malloc((size_t)(total > 0 ? total : 1));
-    uint8_t *comp = img ? (uint8_t *)malloc((size_t)(total > 0 ? total : 1)) : NULL;
+    /* calloc: an empty image writes no element, and bin_pass3 then reads none either */
+    uint8_t *img = (uint8_t *)calloc((size_t)(total > 0 ? total : 1), 1);
+    uint8_t *comp = img ? (uint8_t *)calloc((size_t)(total > 0 ? total : 1), 1) : NULL;
     uint8_t *e1 = comp ? (uint8_t *)malloc((size_t)(total > 0 ? total : 1)) : NULL;
     uint8_t *out = e1 ? (uint8_t *)fn_result_array(&res[0], TSR_BOOL, 2, args[0].arr.shape) : NULL;
     if (!out) { fn_free_doubles(in, ti); free(img); free(comp); free(e1); return TSR_ENOMEM; }
@@ -453,7 +454,7 @@ static int r_binary_fill_holes(const void *ctx, const tsr_arg *args, int nargs, 
     uint8_t smask[9]; se_mask3(nargs > 1 ? &args[1] : NULL, smask);
     int64_t ti; double *in = fn_arg_doubles(&args[0], &ti); if (!in) return TSR_ENOMEM;
     uint8_t *seed = (uint8_t *)calloc((size_t)(total > 0 ? total : 1), 1);        /* zero seed */
-    uint8_t *mask = seed ? (uint8_t *)malloc((size_t)(total > 0 ? total : 1)) : NULL;
+    uint8_t *mask = seed ? (uint8_t *)calloc((size_t)(total > 0 ? total : 1), 1) : NULL;   /* every element set below */
     uint8_t *out = mask ? (uint8_t *)fn_result_array(&res[0], TSR_BOOL, 2, args[0].arr.shape) : NULL;
     if (!out) { fn_free_doubles(in, ti); free(seed); free(mask); return TSR_ENOMEM; }
     for (int64_t i = 0; i < total; i++) mask[i] = (in[i] == 0.0);                 /* mask = complement of input */
@@ -1160,7 +1161,7 @@ static int r_gaussian_filter(const void *ctx, const tsr_arg *args, int nargs, ts
     const double cval = (nargs > 4 && args[4].kind == 1) ? args[4].num : 0.0;
     const double truncate = (nargs > 5 && args[5].kind == 1) ? args[5].num : 4.0;
     const int has_radius = nargs > 6 && args[6].kind == 1;
-    double *kern[8]; int64_t W[8];
+    double *kern[8] = {0}; int64_t W[8] = {0};                 /* entries d < nd are set below; separable_corr reads no other */
     for (int d = 0; d < nd; d++) {
         int64_t lw;
         rc = nd_radius(has_radius ? (double)arg_int(&args[6], 0) : truncate * sigma[d] + 0.5, &lw);
@@ -1191,7 +1192,7 @@ static int r_uniform_filter(const void *ctx, const tsr_arg *args, int nargs, tsr
     int mode; if ((rc = nd_mode(nargs > 2 ? &args[2] : NULL, &mode)) < 0) return rc;
     const double cval = (nargs > 3 && args[3].kind == 1) ? args[3].num : 0.0;
     const int64_t origin0 = arg_int(nargs > 4 ? &args[4] : NULL, 0);
-    double *kern[8]; int64_t W[8], orig[8];
+    double *kern[8] = {0}; int64_t W[8] = {0}, orig[8] = {0};  /* entries d < nd are set below; separable_corr reads no other */
     for (int d = 0; d < nd; d++) {
         const int64_t sz = fn_dbl_i64(sized[d], 0);
         if (sz < 1) { for (int e = 0; e < d; e++) free(kern[e]); fn_set_error("uniform_filter: size must be >= 1"); return TSR_EARG; }
@@ -2511,7 +2512,8 @@ static int r_rotate(const void *ctx, const tsr_arg *args, int nargs, tsr_result 
         a0 = (int)fn_dbl_i64(ax[0] < -64 ? -64 : ax[0] > 64 ? 64 : ax[0], 64); a1 = (int)fn_dbl_i64(ax[1] < -64 ? -64 : ax[1] > 64 ? 64 : ax[1], 64);   /* NaN -> 64: out of range */
         fn_free_doubles(ax, ta);
     }
-    if (a0 < 0) a0 += nd; if (a1 < 0) a1 += nd;
+    if (a0 < 0) a0 += nd;
+    if (a1 < 0) a1 += nd;
     if (a0 > a1) { int t = a0; a0 = a1; a1 = t; }
     if (a0 < 0 || a1 >= nd || a0 == a1) { fn_set_error("rotate: axes are out of range"); return TSR_EARG; }
     const int reshape = geom_flag(nargs > 3 ? &args[3] : NULL, 1);
@@ -2529,11 +2531,15 @@ static int r_rotate(const void *ctx, const tsr_arg *args, int nargs, tsr_result 
         double y0 = 1e300, y1 = -1e300, x0 = 1e300, x1 = -1e300;
         for (int k = 0; k < 4; k++) {
             const double ry = c * cy[k] + s * cx[k], rx = -s * cy[k] + c * cx[k];
-            if (ry < y0) y0 = ry; if (ry > y1) y1 = ry; if (rx < x0) x0 = rx; if (rx > x1) x1 = rx;
+            if (ry < y0) y0 = ry;
+            if (ry > y1) y1 = ry;
+            if (rx < x0) x0 = rx;
+            if (rx > x1) x1 = rx;
         }
         op0 = fn_dbl_i64(y1 - y0 + 0.5, 0); op1 = fn_dbl_i64(x1 - x0 + 0.5, 0);   /* a NaN angle leaves the extent undefined */
         if (op0 > ((int64_t)1 << 32) || op1 > ((int64_t)1 << 32)) { fn_set_error("rotate: the output shape is too large"); return TSR_ENOMEM; }
-        if (op0 < 0) op0 = 0; if (op1 < 0) op1 = 0;
+        if (op0 < 0) op0 = 0;
+        if (op1 < 0) op1 = 0;
     } else { op0 = si[a0]; op1 = si[a1]; }
     const double ocy = ((double)op0 - 1) / 2.0, ocx = ((double)op1 - 1) / 2.0;
     const double m[4] = { c, s, -s, c };

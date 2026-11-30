@@ -18,6 +18,14 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
 
 ### Fixed
 
+- **`np.savetxt` checks `fmt` strictly** (undefined behaviour in C, no change for ordinary formats): the format is
+  passed to `snprintf` with one double, and the old check let through anything before the float letter, so `%cf`,
+  `%xf` or `%df` read an int, `%*f` and `%.*f` read an int width, `%1$f` was positional and `%Lf` read a long
+  double. Now exactly one `%[flags -+ #0'][width][.precision][l]e|E|f|F|g|G` conversion is accepted (literal text
+  and `%%` around it as before); anything else is refused with an error before the file is opened. The C kernel
+  also builds with no compiler warnings from its own sources under the release flags (`make -C csrc`, gcc 13):
+  the residue/invres factor buffers refuse a size product past int64 instead of wrapping it, and the rest are
+  initialisation and layout changes with identical results.
 - **Integer edge cases found by fuzzing** (undefined behaviour in C, no change for ordinary inputs):
   `linalg.trace` and `linalg.diagonal` with an offset outside the int range now give the empty diagonal, as NumPy
   does (the offset was cast to int and negated); `linalg.tensorinv` checks `ind` the same way; both

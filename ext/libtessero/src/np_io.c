@@ -316,6 +316,13 @@ static int r_genfromtxt(const void *ctx, const tsr_arg *args, int nargs, tsr_res
 
 /* numpy.savetxt: write a 1-D or 2-D array to a text file. Supports fmt (a single printf float conversion),
    delimiter, newline, header, footer and comments. Returns the number of bytes written. */
+/* The format reaches snprintf with exactly one double argument, so it is accepted only as literal text ("%%" for a
+   percent sign) around exactly one conversion of the strict form
+       % [flags -+ #0'] [width digits] [.precision digits] [l] e|E|f|F|g|G
+   Anything that would read another argument or a different type is refused: a second conversion, a '*' width or
+   precision, a positional '$', a length modifier other than the no-op 'l' (L reads a long double, h/hh/ll/j/z/t/q
+   are undefined with a double) and any other conversion letter, including one hidden before the float letter
+   ("%cf" was accepted and read an int). */
 static int st_valid_fmt(const char *fmt)
 {
     int specs = 0;
@@ -323,11 +330,11 @@ static int st_valid_fmt(const char *fmt)
         if (*p != '%') continue;
         if (p[1] == '%') { p++; continue; }
         const char *q = p + 1;
-        while (*q && !strchr("eEfFgGdiu", *q)) {
-            if (*q == 'n' || *q == 's' || *q == 'p') return 0;      /* reject dangerous conversions */
-            q++;
-        }
-        if (!*q || !strchr("eEfFgG", *q)) return 0;                 /* only float conversions supported */
+        while (*q && strchr("-+ #0'", *q)) q++;                     /* flags */
+        while (*q >= '0' && *q <= '9') q++;                         /* width */
+        if (*q == '.') { q++; while (*q >= '0' && *q <= '9') q++; } /* precision */
+        if (*q == 'l') q++;                                         /* no-op length modifier for a double */
+        if (!*q || !strchr("eEfFgG", *q)) return 0;                 /* one float conversion, nothing else */
         specs++;
         p = q;
     }
@@ -363,7 +370,15 @@ static int r_savetxt(const void *ctx, const tsr_arg *args, int nargs, tsr_result
     if (header[0]) { written += fprintf(fp, "%s%s%s", comments, header, newline); }
     for (int64_t r = 0; r < rows; r++) {
         for (int64_t c = 0; c < cols; c++) {
+            /* fmt is the caller's, checked by st_valid_fmt above to hold exactly one double conversion */
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-nonliteral"
+#endif
             snprintf(buf, sizeof buf, fmt, a[r * cols + c]);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
             written += (long)fputs(buf, fp) >= 0 ? (long)strlen(buf) : 0;
             if (c + 1 < cols) { fputs(delim, fp); written += (long)strlen(delim); }
         }

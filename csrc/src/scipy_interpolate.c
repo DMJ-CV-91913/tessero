@@ -1374,7 +1374,11 @@ static int r_fitpack_sphere(const void *ctx, const tsr_arg *args, int nargs, tsr
 }
 
 /* interpolate.regrid -- rectangular-grid smoothing (RectBivariateSpline s>0).
-   Args: x,y,z,kx,ky,s -> Outs: tx,ty,c   (z is the mx*my raveled grid, C order) */
+   Args: x,y,z,kx,ky,s -> Outs: tx,ty,c   (z is the mx*my raveled grid, C order)
+   Built and verified (regrid 6/6 bit-exact, header above) but not yet in DEFS, so it is marked unused. */
+#if defined(__GNUC__)
+__attribute__((unused))
+#endif
 static int r_fitpack_regrid(const void *ctx, const tsr_arg *args, int nargs, tsr_result *res, int nres)
 {
     (void)ctx; (void)nargs; (void)nres;

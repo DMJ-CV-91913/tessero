@@ -1130,9 +1130,9 @@ static void test_security_regressions(void)
     /* a zero factor must not hide a NaN of a later operand (numpy: 0 * nan = nan); and a matrix product through the
        strided inner loop equals the plain triple loop, bit for bit (same summation order) */
     {
-        double z2[2] = {0.0, 1.0}, n2[2] = {NAN, 2.0};
+        double z2[2] = {0.0, 1.0}, nan2[2] = {NAN, 2.0};
         int64_t s2[1] = {2};
-        tsr_arg en[3] = {arg_str("i,i"), arg_arr(z2, 1, s2), arg_arr(n2, 1, s2)};
+        tsr_arg en[3] = {arg_str("i,i"), arg_arr(z2, 1, s2), arg_arr(nan2, 1, s2)};
         tsr_result eo[1];
         const int rcn = tsr_fn_routine(id, 3, en, 1, eo);
         CHECK(rcn == 0 && isnan(eo[0].kind == 1 ? eo[0].num : ((double *)eo[0].arr.data)[0]), "einsum('i,i', [0, 1], [nan, 2]) is nan");
@@ -4580,6 +4580,48 @@ static void test_fp_flush_profile(void)
 #endif
 }
 
+/* savetxt fmt (PRD-739, -Wformat-nonliteral): the user format reaches snprintf with one double argument, so it must
+   hold exactly one double conversion and nothing that reads another argument (a %c, %x or %d hidden before the
+   conversion letter, a '*' width, a positional '$', a long double 'L' or other length modifier). Each refusal comes
+   before the file is opened; the accepted forms still write the same text. */
+static void test_savetxt_fmt(void)
+{
+    tsr_result r[1];
+    char path[1024];
+    snprintf(path, sizeof path, "%s/tsr_savetxt_XXXXXX", test_tmpdir());
+    int fd = mkstemp(path);
+    CHECK(fd >= 0, "mkstemp");
+    if (fd < 0) return;
+    close(fd);
+    double v[2] = {1.0, 2.0};
+    int64_t s2[1] = {2};
+    static const char *const bad[] = {"%cf", "%xf", "%df", "%*f", "%.*f", "%1$f", "%Lf", "%hf", "%llf", "%jf", "%zf",
+                                      "%tf", "%qf", "%f%", "%", "%.3", "%.1f %.1f", "%n", "%s", "%p", "%a"};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        tsr_arg a[3] = {arg_str(path), arg_arr(v, 1, s2), arg_str(bad[i])};
+        CHECK(fa_call("np.savetxt", 3, a, r, 1) == TSR_EARG, "savetxt fmt '%s' refused", bad[i]);
+    }
+    static const char *const good[][2] = {
+        {"%.6f", "1.000000\n2.000000\n"},
+        {"%10.3lf", "     1.000\n     2.000\n"},
+        {"x=%+.2e;", "x=+1.00e+00;\nx=+2.00e+00;\n"},
+        {"%.1f%%", "1.0%\n2.0%\n"},
+        {"%-8.1f|", "1.0     |\n2.0     |\n"},
+        {"% 08.2f", " 0001.00\n 0002.00\n"},
+        {"%#.0E", "1.E+00\n2.E+00\n"},
+    };
+    for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+        tsr_arg a[3] = {arg_str(path), arg_arr(v, 1, s2), arg_str(good[i][0])};
+        const int rc = fa_call("np.savetxt", 3, a, r, 1);
+        char got[128] = {0};
+        FILE *f = rc == 0 ? fopen(path, "rb") : NULL;
+        if (f) { size_t nr = fread(got, 1, sizeof got - 1, f); got[nr] = 0; fclose(f); }
+        CHECK(rc == 0 && strcmp(got, good[i][1]) == 0, "savetxt fmt '%s' writes '%s' (rc %d, got '%s')", good[i][0], good[i][1], rc, got);
+        if (rc == 0) fa_free(r, 1);
+    }
+    remove(path);
+}
+
 int main(void)
 {
     test_alloc();
@@ -4639,6 +4681,7 @@ int main(void)
     test_arg_gate();
     test_rhs_shape_regressions();
     test_ownership();
+    test_savetxt_fmt();
     CHECK(tsr_allocated() == 0, "no leaked tessero allocations (%ld bytes)", (long)tsr_allocated());
     printf("libtessero %s simd=%d: %d checks, %d failures\n", tsr_version(), tsr_simd_level(), checks, failures);
     return failures ? 1 : 0;

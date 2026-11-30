@@ -2331,8 +2331,10 @@ static void sig_sort_window(double *win, int64_t m)
 static int sig_cplx_cmp(const void *a, const void *b)
 {
     const double *x = (const double *)a, *y = (const double *)b;
-    if (x[0] < y[0]) return -1; if (x[0] > y[0]) return 1;
-    if (x[1] < y[1]) return -1; if (x[1] > y[1]) return 1;
+    if (x[0] < y[0]) return -1;
+    if (x[0] > y[0]) return 1;
+    if (x[1] < y[1]) return -1;
+    if (x[1] > y[1]) return 1;
     return 0;
 }
 
@@ -2832,7 +2834,8 @@ static int r_cont2discrete(const void *ctx, const tsr_arg *args, int nargs, tsr_
 /* expm((A^T) * scale) into out (n*n, row-major); uses sl_expm (np_linalg.c). */
 static int sig_expm_scaledT(const double *A, int64_t n, double scale, double *out)
 {
-    double *tmp = (double *)malloc((size_t)(n * n) * sizeof(double));
+    /* calloc: with n == 0 no element is written, and sl_expm reads none; every element is set below otherwise */
+    double *tmp = (double *)calloc((size_t)(n * n), sizeof(double));
     if (!tmp) return TSR_ENOMEM;
     for (int64_t i = 0; i < n; i++)
         for (int64_t j = 0; j < n; j++) tmp[i * n + j] = A[j * n + i] * scale;   /* (A^T)_{ij} * scale */
@@ -3234,10 +3237,13 @@ static int sig_compute_factors(const double *up, const int64_t *mult, int64_t nu
 {
     int64_t total = 0; for (int64_t i = 0; i < nu; i++) total += mult[i];
     const int64_t W = total + 1;                         /* max factor length */
+    /* the two flat buffers are nu x W and total x W: a product past int64 is refused, never wrapped to a size */
+    const int64_t nsuf = tsr_count_mul(nu, W), nfb = tsr_count_mul(total, W);
+    if (nsuf < 0 || nfb < 0) { fn_set_error("residue factors: the requested size is too large"); return TSR_ENOMEM; }
     /* suffixes[i] = product_{j>i} (x-p_j)^m_j, highest-first; store flat rows of width W with lengths */
-    double *suf = (double *)calloc((size_t)(nu * W), sizeof(double));
+    double *suf = (double *)calloc((size_t)nsuf, sizeof(double));
     int64_t *sufn = (int64_t *)malloc(sizeof(int64_t) * (size_t)(nu > 0 ? nu : 1));
-    double *facbuf = (double *)calloc((size_t)(total * W), sizeof(double));
+    double *facbuf = (double *)calloc((size_t)nfb, sizeof(double));
     int64_t *flen = (int64_t *)malloc(sizeof(int64_t) * (size_t)(total > 0 ? total : 1));
     if (!suf || !sufn || !facbuf || !flen) { free(suf); free(sufn); free(facbuf); free(flen); return TSR_ENOMEM; }
     int rc = TSR_OK;
@@ -3404,9 +3410,12 @@ static int cp_compute_factors(const double complex *up, const int64_t *mult, int
 {
     int64_t total = 0; for (int64_t i = 0; i < nu; i++) total += mult[i];
     const int64_t W = total + 1;
-    double complex *suf = (double complex *)calloc((size_t)(nu * W), sizeof(double complex));
+    /* the two flat buffers are nu x W and max(nu,1) x W: a product past int64 is refused, never wrapped to a size */
+    const int64_t nsuf = tsr_count_mul(nu, W), nfb = tsr_count_mul(nu ? nu : 1, W);
+    if (nsuf < 0 || nfb < 0) { fn_set_error("residue factors: the requested size is too large"); return TSR_ENOMEM; }
+    double complex *suf = (double complex *)calloc((size_t)nsuf, sizeof(double complex));
     int64_t *sufn = (int64_t *)malloc(sizeof(int64_t) * (size_t)(nu > 0 ? nu : 1));
-    double complex *facbuf = (double complex *)calloc((size_t)((nu ? nu : 1) * W), sizeof(double complex));
+    double complex *facbuf = (double complex *)calloc((size_t)nfb, sizeof(double complex));
     int64_t *flen = (int64_t *)malloc(sizeof(int64_t) * (size_t)(nu > 0 ? nu : 1));
     if (!suf || !sufn || !facbuf || !flen) { free(suf); free(sufn); free(facbuf); free(flen); return TSR_ENOMEM; }
     int rc = TSR_OK;
@@ -3587,7 +3596,8 @@ static int sig_residue_common(const tsr_arg *args, int nargs, int z_domain, cons
             for (int64_t i = 0; i < npoles; i++) pc[i] = rootbuf[2 * i] + I * rootbuf[2 * i + 1];
             nu = 0;
             for (int64_t i = 0; i < npoles; i++) {
-                if (used[i]) continue; int64_t g = 0;
+                if (used[i]) continue;
+                int64_t g = 0;
                 for (int64_t j = 0; j < npoles; j++) { if (used[j]) continue; const double dr = creal(pc[j]) - creal(pc[i]), di = cimag(pc[j]) - cimag(pc[i]); if (sqrt(dr * dr + di * di) <= tol) { grp[g++] = pc[j]; used[j] = 1; } }
                 up[nu] = sig_creduce(grp, g, rt); mult[nu] = g; nu++;
             }
@@ -4357,7 +4367,8 @@ static int r_csd(const void *ctx, const tsr_arg *args, int nargs, tsr_result *re
         }
     }
     free(win); free(accr); free(acci); free(sx); free(sy); free(inx); free(iny); free(Fx); free(Fy);
-    if (warr) fn_free_doubles(warr, nwin); fn_free_doubles(x, nx); fn_free_doubles(y, ny);
+    if (warr) fn_free_doubles(warr, nwin);
+    fn_free_doubles(x, nx); fn_free_doubles(y, ny);
     return rc;
 }
 
@@ -4423,7 +4434,8 @@ static int r_coherence(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
         else for (int64_t k = 0; k < nb; k++) { const double den = sxx[k] * syy[k]; C[k] = den > 0.0 ? (pr[k] * pr[k] + pi[k] * pi[k]) / den : 0.0; f[k] = (double)k * fs / (double)nfft; }
     }
     free(win); free(sxx); free(syy); free(pr); free(pi); free(s1); free(s2); free(in1); free(in2); free(F1); free(F2);
-    if (warr) fn_free_doubles(warr, nwin); fn_free_doubles(x, nx); fn_free_doubles(y, ny);
+    if (warr) fn_free_doubles(warr, nwin);
+    fn_free_doubles(x, nx); fn_free_doubles(y, ny);
     return rc;
 }
 
@@ -4934,7 +4946,8 @@ static int sig_perax_odd(const tsr_arg *a, int32_t nd, int64_t dflt, int64_t *ou
     else if (a->kind == 1) { const int64_t v = sig_i64(a); for (int32_t d = 0; d < nd; d++) out[d] = v; }
     else if (a->kind == 3 && a->arr.ndim == 1 && a->arr.shape[0] == nd) {
         int64_t t; double *p = fn_arg_doubles(a, &t); if (!p) return TSR_ENOMEM;
-        for (int32_t d = 0; d < nd; d++) out[d] = sig_d2i64(p[d]); fn_free_doubles(p, t);
+        for (int32_t d = 0; d < nd; d++) out[d] = sig_d2i64(p[d]);
+        fn_free_doubles(p, t);
     } else { fn_set_error("%s: kernel_size must be a scalar or a length-%d sequence", who, (int)nd); return TSR_EARG; }
     for (int32_t d = 0; d < nd; d++) if ((out[d] % 2) != 1) { fn_set_error("%s: each element of kernel_size should be odd", who); return TSR_EARG; }
     return TSR_OK;
@@ -5023,7 +5036,8 @@ static int r_argrel(const void *ctx, const tsr_arg *args, int nargs, tsr_result 
             int ext = 1;
             for (int64_t s = 1; s <= order && s <= n && ext; s++) {   /* s > n repeats the s = n comparisons */
                 int64_t ip = i + s, im = i - s;                 /* clip boundary */
-                if (ip > n - 1) ip = n - 1; if (im < 0) im = 0;
+                if (ip > n - 1) ip = n - 1;
+                if (im < 0) im = 0;
                 const double hi = a[i];
                 if (want_max) { if (!(hi > a[ip]) || !(hi > a[im])) ext = 0; }
                 else { if (!(hi < a[ip]) || !(hi < a[im])) ext = 0; }
@@ -5181,6 +5195,7 @@ static int remez_core(int numtaps, int numband, const double *bands /*2*numband,
     int nodd = numtaps % 2;
     int nfcns = numtaps / 2;
     if (nodd == 1 && neg == 0) nfcns = nfcns + 1;
+    if (nfcns < 1) return 1;             /* r_remez passes odd numtaps >= 1 (nfcns >= 1); h[nfcns - 1] needs it */
 
     /* --- build the dense grid --- */
     double delf = 0.5 / (grid_density * nfcns);
@@ -6038,7 +6053,7 @@ static int r_lp2bp_zpk(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
     const int64_t degree = np_ - nz;
     if (degree < 0) { free(z); free(p); fn_set_error("lp2bp_zpk: Improper transfer function. Must have at least as many poles as zeros."); return TSR_EARG; }
     double complex *zo = (double complex *)malloc(sizeof(double complex) * (size_t)((2 * nz + degree) ? (2 * nz + degree) : 1));
-    double complex *po = (double complex *)malloc(sizeof(double complex) * (size_t)((2 * np_) ? (2 * np_) : 1));
+    double complex *po = (double complex *)malloc(sizeof(double complex) * (size_t)(np_ > 0 ? 2 * np_ : 1));
     int rc;
     if (!zo || !po) rc = TSR_ENOMEM;
     else {
@@ -6066,7 +6081,7 @@ static int r_lp2bs_zpk(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
     for (int64_t i = 0; i < nz; i++) pz *= -z[i];
     for (int64_t i = 0; i < np_; i++) pp *= -p[i];
     double complex *zo = (double complex *)malloc(sizeof(double complex) * (size_t)((2 * nz + 2 * degree) ? (2 * nz + 2 * degree) : 1));
-    double complex *po = (double complex *)malloc(sizeof(double complex) * (size_t)((2 * np_) ? (2 * np_) : 1));
+    double complex *po = (double complex *)malloc(sizeof(double complex) * (size_t)(np_ > 0 ? 2 * np_ : 1));
     int rc;
     if (!zo || !po) rc = TSR_ENOMEM;
     else {
@@ -7381,7 +7396,8 @@ static int fp_given(const tsr_arg *a) { return a && a->kind != 0; }
 static int fp_cmp_pi(const void *a, const void *b)
 {
     const fp_pi *p = (const fp_pi *)a, *q = (const fp_pi *)b;
-    if (p->pr < q->pr) return -1; if (p->pr > q->pr) return 1;
+    if (p->pr < q->pr) return -1;
+    if (p->pr > q->pr) return 1;
     return (p->idx < q->idx) ? -1 : (p->idx > q->idx ? 1 : 0);
 }
 
@@ -7659,7 +7675,6 @@ static tsr_arg dec_arg_from_result(const tsr_result *r)
 static tsr_arg dec_iarg(int64_t v) { tsr_arg a; memset(&a, 0, sizeof a); a.kind = 1; a.flags = 1; a.ival = v; a.num = (double)v; return a; }
 static tsr_arg dec_farg(double v)  { tsr_arg a; memset(&a, 0, sizeof a); a.kind = 1; a.num = v; return a; }
 static tsr_arg dec_sarg(const char *s) { tsr_arg a; memset(&a, 0, sizeof a); a.kind = 2; a.str = s; return a; }
-static tsr_arg dec_barg(int v) { tsr_arg a; memset(&a, 0, sizeof a); a.kind = 4; a.num = v ? 1.0 : 0.0; return a; }
 
 /* decimate(x, q, n=None, ftype='iir', axis=-1, zero_phase=True) — 1-D. */
 static int r_decimate(const void *ctx, const tsr_arg *args, int nargs, tsr_result *res, int nres)

@@ -7,7 +7,7 @@
  * non-FMA / wrong-clone build (the failure that returned a non-canonical gemm hash),
  * instead of shipping wrong bits quietly. Standalone proof: csrc/repro/approval_gate_poc.c.
  *
- * No em dashes. Pure C11 + libm, no external deps. Built automatically (src/*.c glob). */
+ * No em dashes. Pure C11 + libm, no external deps. Built automatically (the src *.c glob). */
 #include "internal.h"
 #include <stdio.h>
 
