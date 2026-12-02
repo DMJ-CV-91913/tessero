@@ -4619,7 +4619,35 @@ static void test_savetxt_fmt(void)
         CHECK(rc == 0 && strcmp(got, good[i][1]) == 0, "savetxt fmt '%s' writes '%s' (rc %d, got '%s')", good[i][0], good[i][1], rc, got);
         if (rc == 0) fa_free(r, 1);
     }
+    /* the newline argument reaches the file byte for byte: a text-mode write would turn a caller's "\r\n"
+       into "\r\r\n" on Windows, which the default "\n" rows above cannot show */
+    {
+        tsr_arg a[5] = {arg_str(path), arg_arr(v, 1, s2), arg_str("%g"), arg_str(" "), arg_str("\r\n")};
+        const int rc = fa_call("np.savetxt", 5, a, r, 1);
+        char got[128] = {0};
+        FILE *f = rc == 0 ? fopen(path, "rb") : NULL;
+        if (f) { size_t nr = fread(got, 1, sizeof got - 1, f); got[nr] = 0; fclose(f); }
+        CHECK(rc == 0 && strcmp(got, "1\r\n2\r\n") == 0, "savetxt newline '\\r\\n' written verbatim (rc %d, got '%s')", rc, got);
+        if (rc == 0) fa_free(r, 1);
+    }
     remove(path);
+}
+
+/* A 2x2 table of huge (wrapped int64) margins makes a hypergeometric whose support is about 1e18 wide, and the CDF
+   sums one term per support point. The sum is capped, so the p-value is NaN instead of an unreturned call. */
+static void test_fisher_exact_margin_bound(void)
+{
+    double big[4] = {2e18, 2e18, 2e18, 2e18};
+    int64_t sh22[2] = {2, 2};
+    tsr_result r[2];
+    tsr_arg a[2] = {arg_arr(big, 2, sh22), arg_none()};
+    const int rc = fa_call("stats.fisher_exact", 2, a, r, 2);
+    CHECK(rc == 0, "fisher_exact on wrapped int64 margins (rc %d: %s)", rc, tsr_fn_error());
+    if (rc == 0) {
+        const double p = fa_num(&r[1]);
+        CHECK(isnan(p), "fisher_exact p-value is NaN when the support is too wide to sum (got %g)", p);
+        fa_free(r, 2);
+    }
 }
 
 int main(void)
@@ -4682,6 +4710,7 @@ int main(void)
     test_rhs_shape_regressions();
     test_ownership();
     test_savetxt_fmt();
+    test_fisher_exact_margin_bound();
     CHECK(tsr_allocated() == 0, "no leaked tessero allocations (%ld bytes)", (long)tsr_allocated());
     printf("libtessero %s simd=%d: %d checks, %d failures\n", tsr_version(), tsr_simd_level(), checks, failures);
     return failures ? 1 : 0;

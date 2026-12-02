@@ -18,6 +18,13 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
 
 ### Fixed
 
+- **`stats.fisher_exact` returns instead of running for hours on a 2x2 table of huge cells** (no change for
+  ordinary tables): the hypergeometric CDF and SF advance one support point per term, and the margins are int64
+  that wrap, so a table of huge cells can describe a distribution whose support is about 1e18 wide. The sum is
+  capped at 2^24 terms and reports NaN past it (`THIRD_PARTY_NOTICES.md`).
+- **`np.savetxt` writes in binary mode** (Windows only in effect, no change elsewhere): a caller's `newline`
+  reaches the file byte for byte, so an explicit `"\r\n"` is no longer doubled to `"\r\r\n"` by the C runtime's
+  text translation, and the bytes are the same on every platform.
 - **`np.savetxt` checks `fmt` strictly** (undefined behaviour in C, no change for ordinary formats): the format is
   passed to `snprintf` with one double, and the old check let through anything before the float letter, so `%cf`,
   `%xf` or `%df` read an int, `%*f` and `%.*f` read an int width, `%1$f` was positional and `%Lf` read a long

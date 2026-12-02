@@ -114,6 +114,14 @@ reproducers `fuzz/corpus/routines/regress_*` (default table, CI seed 1).
 | E-4 | `linalg.eigvals`, `eig` and every `dgeev` / `dgees` caller (16 sites: Schur, roots, polynomial roots, signal, sparse `eigs`) | a NaN or infinite matrix reached the system LAPACKE, which corrupted the caller's heap on its NaN-check path before returning -5 (libFuzzer on main; ASan bad-free at `np_linalg.c:726`) | the matrix is checked with `fn_all_finite` first and LAPACKE is not called; the routine reports the same failure as before |
 | E-5 | `sparse.diags` (and every diagonal builder: `eye`, `identity`, `spdiags`) | a huge offset inferred a 2^30-row shape and the CSR builder scanned every row for a single entry: a CI timeout (libFuzzer on main, `scipy_sparse.c:301`) | only the rows a diagonal crosses are scanned (empty rows still fill indptr), and a shape whose indptr cannot fit the budget or the machine is refused first |
 
+Scheduled nightly `fuzz routines`, 1 Dec 2026 (`af209735`, 30 min, `FUZZ_SKIP_KNOWN`). A per-input timeout, no crash
+and no artifact (the upload glob covers `crash-*` only). Regression check in `tests/test_main.c`
+(`test_fisher_exact_margin_bound`); the input is not kept, because a timeout artifact was never uploaded.
+
+| id | routine(s) | was | now |
+|----|-----------|-----|-----|
+| E-6 | `stats.fisher_exact` -> vendored `boost/math/distributions/detail/hypergeometric_cdf.hpp` | the CDF and SF advance one support point per term, and wrapped int64 margins can describe a support about 1e18 wide: `[[2e18, 2e18], [2e18, 2e18]]` ran 27 s, past the 25 s per-input cap | the sum stops after 2^24 terms and reports NaN past it, so the call returns in milliseconds (Tessera local modification, `THIRD_PARTY_NOTICES.md`) |
+
 Batch D (`scipy_csgraph.c`, `np_linalg.c`, `cxx/dist_disc.cpp`, vendored `xsf/specfun/specfun.h`). Regression checks in
 `tests/test_main.c` (`test_fuzz_batch_d`); reproducers `fuzz/corpus/routines/D-*` (default table; each fails on the
 unpatched tree and replays clean). `scipy_csgraph.c` is off the `float-cast-overflow` suppression list.

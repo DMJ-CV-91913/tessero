@@ -21,7 +21,9 @@ difference. Each fixture file records this environment and NumPy's per-function 
 
 **Guards: SciPy crashes or never returns.** On some inputs SciPy itself segfaults, aborts or loops forever.
 Examples are the Mathieu functions at infinite arguments, the spheroidal wave functions for large parameters,
-and cdflib's non-central t sum. `tools/parity/crash_scan.py` evaluates each row in a forked process and
+cdflib's non-central t sum, and the hypergeometric CDF and SF, which advance one support point per term and take
+hours on the wrapped int64 margins `stats.fisher_exact` can produce (the sum is capped and reports NaN past the
+cap). `tools/parity/crash_scan.py` evaluates each row in a forked process and
 records those rows in `tools/parity/crashes-special.json`. The function's spec entry carries a `guard:` (or
 `capped:`), Tessero returns NaN there, and the fixture expects NaN.
 
@@ -33,6 +35,12 @@ history), and three times under glibc's `MALLOC_PERTURB_`, which fills every new
 uninitialised memory. Both kinds of row are recorded as `"undef"` and not compared. Tessero's copies of those
 work arrays are zero-initialised (`THIRD_PARTY_NOTICES.md`), so its own value on such a row is deterministic;
 the full fixture suite passes with `MALLOC_PERTURB_` set, which `tools/parity/gate.sh` checks.
+
+**Platform newline translation: Tessero writes bytes.** `np.savetxt` opens its output in binary mode, so the
+`newline` argument is written verbatim and the file bytes are the same on every platform. NumPy opens it in text
+mode, so on Windows a real file gets `\r\n` for a `\n` newline (and `\r\r\n` for an explicit `\r\n`); its
+`StringIO` path, which the fixtures use, does not translate. The fixture holds the untranslated text, so the two
+agree on POSIX and Tessero matches the fixture on Windows too.
 
 **U1: invalid shape parameters.** For parameters that fail `_argcheck`, SciPy's public methods return `nan`
 (its `badvalue`). A few private methods (`entropy`, `moment`) raise instead when evaluated on the empty set of

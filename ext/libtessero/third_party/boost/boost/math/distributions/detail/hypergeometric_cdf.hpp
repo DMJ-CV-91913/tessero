@@ -11,6 +11,7 @@
 #include <boost/math/policies/error_handling.hpp>
 #include <boost/math/distributions/detail/hypergeometric_pdf.hpp>
 #include <cstdint>
+#include <limits>
 
 namespace boost{ namespace math{ namespace detail{
 
@@ -24,6 +25,11 @@ namespace boost{ namespace math{ namespace detail{
       BOOST_MATH_STD_USING
       T result = 0;
       T mode = floor(T(r + 1) * T(n + 1) / (N + 2));
+      // Tessera local modification (THIRD_PARTY_NOTICES.md): each loop below adds one support point per term, and the
+      // parameters that reach it can be wrapped int64 margins whose support is about 1e18 wide (stats.fisher_exact
+      // over a table of huge cells), which no caller can wait for. Past the cap the sum is reported as NaN instead.
+      std::uint64_t terms = 0;
+      constexpr std::uint64_t max_terms = UINT64_C(1) << 24;
       if(x < mode)
       {
          result = hypergeometric_pdf<T>(x, r, n, N, pol);
@@ -34,6 +40,7 @@ namespace boost{ namespace math{ namespace detail{
          const auto lower_limit = static_cast<std::uint64_t>((std::max)(INT64_C(0), static_cast<std::int64_t>(n + r - N)));
          while(diff > (invert ? T(1) : result) * tools::epsilon<T>())
          {
+            if(++terms > max_terms) return std::numeric_limits<T>::quiet_NaN();
             diff = T(x) * T((N + x) - n - r) * diff / (T(1 + n - x) * T(1 + r - x));
             result += diff;
             BOOST_MATH_INSTRUMENT_VARIABLE(x);
@@ -55,6 +62,7 @@ namespace boost{ namespace math{ namespace detail{
             T diff = result;
             while((x <= upper_limit) && (diff > (invert ? T(1) : result) * tools::epsilon<T>()))
             {
+               if(++terms > max_terms) return std::numeric_limits<T>::quiet_NaN();
                diff = T(n - x) * T(r - x) * diff / (T(x + 1) * T((N + x + 1) - n - r));
                result += diff;
                ++x;

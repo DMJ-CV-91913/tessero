@@ -97,6 +97,10 @@ are unchanged; the parity fixtures verify that.
   `stats.fisher_exact` when wrapped int64 margins land in a valid-looking range (UBSan at `hypergeometric.hpp:71`).
   The subtraction is done in uint64 instead, where wrapping is defined and produces the same bits x86-64 builds
   already produced, so no result changes.
+- `boost/math/distributions/detail/hypergeometric_cdf.hpp`: the CDF and SF advance one support point per term, and
+  the parameters that reach them can be wrapped int64 margins whose support is about 1e18 wide (`stats.fisher_exact`
+  over a table of huge cells; SciPy's own ufunc has the same shape). The sum stops after 2^24 terms and returns NaN,
+  so the call returns instead of running for hours.
 - `scipy/boost_special_functions.h`, `user_overflow_error`: SciPy sets Python's `OverflowError` and returns 0;
   Tessero records the same message as the call's error, and the registry raises it after the element loop.
 - `scipy/cython_ports.hpp`, the `_unsafe` wrappers (`yn`, `kn`, `expn`, `bdtrc`, `bdtri`, `nbdtr*`, `pdtri`,
