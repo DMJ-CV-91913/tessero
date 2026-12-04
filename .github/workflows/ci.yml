@@ -120,9 +120,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-crashes
-          # libFuzzer writes crash-* in csrc; the standalone driver writes <target>-crash-* / -timeout-* in its build dir
+          # libFuzzer writes crash-*/timeout-*/oom-*/slow-unit-*/leak-* in csrc; the standalone driver
+          # writes <target>-crash-* / -timeout-* in its build dir
           path: |
             csrc/crash-*
+            csrc/timeout-*
+            csrc/oom-*
+            csrc/slow-unit-*
+            csrc/leak-*
             csrc/build-fuzzsa/*-crash-*
             csrc/build-fuzzsa/*-timeout-*
 

@@ -62,8 +62,7 @@ static void mk(tsr_arg *a, int shape, int slot)
     if (shape >= 7) for (int k = SH_ND[shape]; k < 4; k++) { a->arr.shape[k] = 9; a->arr.strides[k] = 8; }
 }
 
-/* the valid array of layouts 1-3: 9 x 9 or 9 values (SWEEP_N=n for n x n, to scale a call's work: meshgrid of a
-   9 x 9 array is 9 grids of 9^9 values each) */
+/* the valid array of layouts 1-3: 9 x 9 or 9 values (SWEEP_N=n for n x n, to scale a call's work) */
 static void mk_valid(tsr_arg *a, int nd, int slot)
 {
     (void)slot;

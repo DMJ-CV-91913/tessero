@@ -65,7 +65,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crash-${{ matrix.target }}
-          path: csrc/crash-*
+          # libFuzzer names each artifact by kind, not only crash-*: a timeout-*/oom-*/slow-unit-*/leak-*
+          # was missed, so the 34-byte crash-9ca45ffe of 2026-12-01 was reported as a plain crash when it was a timeout
+          path: |
+            csrc/crash-*
+            csrc/timeout-*
+            csrc/oom-*
+            csrc/slow-unit-*
+            csrc/leak-*
 
   soak:
     name: soak ${{ matrix.backend }} (${{ matrix.jit }})

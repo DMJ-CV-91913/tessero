@@ -2794,6 +2794,23 @@ static int r_ix(const void *ctx, const tsr_arg *args, int nargs, tsr_result *res
     return TSR_OK;
 }
 
+/* meshgrid's *xi (numpy's variadic form): each positional argument is one coordinate array, so a bare array
+   argument is ONE coordinate array, raveled to its size -- numpy's meshgrid(a) is a single grid of a.size
+   values (a 9x9 array gives one grid of 81, a 0-d one of 1), not shape[0] grids. It must therefore NOT be
+   unpacked along axis 0 the way a sequence argument (concatenate's first argument) is. An explicit sequence
+   (a list) still unpacks, one array per element. */
+static int meshgrid_views(const tsr_arg *a, tsr_array **vs, int *n, arrlist *L)
+{
+    if (a->kind != 3) return list_views(a, "xi", 0, vs, n, L);
+    L->n = 0;
+    L->h = NULL;
+    *n = 1;
+    *vs = (tsr_array *)tsr_alloc(2 * (int64_t)sizeof(tsr_array));
+    if (!*vs) return TSR_ENOMEM;
+    (*vs)[0] = a->arr;
+    return TSR_OK;
+}
+
 /* meshgrid(*xi, copy=True, sparse=False, indexing='xy') */
 static int r_meshgrid(const void *ctx, const tsr_arg *args, int nargs, tsr_result *res, int nres)
 {
@@ -2805,7 +2822,7 @@ static int r_meshgrid(const void *ctx, const tsr_arg *args, int nargs, tsr_resul
     tsr_array *vs;
     int n;
     arrlist L;
-    int rc = list_views(argk(args, nargs, 0), "xi", 0, &vs, &n, &L);
+    int rc = meshgrid_views(argk(args, nargs, 0), &vs, &n, &L);
     if (rc < 0) return rc;
     if (n > TSR_MAXDIM) { list_views_free(vs, n, &L); fn_set_error("maximum supported dimension for an ndarray is 32"); return TSR_EDIM; }
     owned own[TSR_MAXDIM];
