@@ -181,6 +181,10 @@ jobs:
   php:
     name: PHP ${{ matrix.php }} ${{ matrix.os }} jit=${{ matrix.jit }}
     needs: native
+    # A tier-2 `native` leg that never got a runner is CANCELLED, not failed: continue-on-error does not cover that,
+    # and `native` then reports cancelled, which skips every job that needs it (the PHP matrix included). Run
+    # unless `native` really failed; the same guard is on every job below that needs `native`.
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -227,6 +231,7 @@ jobs:
   preload:
     name: FPM-style preload (ffi.enable=preload, non-CLI SAPI)
     needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-22.04
     env:
       # the fixture contract (ADR 0012, tools/parity/fixture_env.py): one OpenBLAS kernel and one BLAS thread, so
@@ -263,6 +268,7 @@ jobs:
   parity-ffi:
     name: NumPy/SciPy fixtures (FFI)
     needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-24.04
     env:
       # the fixture contract (ADR 0012, tools/parity/fixture_env.py): one OpenBLAS kernel and one BLAS thread, so
@@ -288,6 +294,7 @@ jobs:
   parity-ffi-lapack310:
     name: LAPACK 3.10 crash safety (Ubuntu 22.04; LAPACK >= 3.11 supported)
     needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-22.04
     env:
       # the fixture contract (ADR 0012, tools/parity/fixture_env.py): one OpenBLAS kernel and one BLAS thread, so
@@ -498,6 +505,7 @@ jobs:
   laravel:
     name: tessero/laravel unit tests
     needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-24.04
     env:
       # the fixture contract (ADR 0012, tools/parity/fixture_env.py): one OpenBLAS kernel and one BLAS thread, so
@@ -519,6 +527,7 @@ jobs:
   laravel-app:
     name: service provider in Laravel ${{ matrix.laravel }}
     needs: native   # FFI backend only: it does not wait for (or get skipped by) the extension matrix
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -573,6 +582,7 @@ jobs:
   parity-refresh:
     name: parity fixtures match the latest NumPy/SciPy (informational)
     needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-24.04
     continue-on-error: true
     env:
@@ -611,6 +621,7 @@ jobs:
   bench:
     name: benchmark gates
     needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -635,6 +646,7 @@ jobs:
   docs:
     name: documentation site and examples
     needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
     runs-on: ubuntu-24.04
     env:
       # the fixture contract (ADR 0012, tools/parity/fixture_env.py): one OpenBLAS kernel and one BLAS thread, so
