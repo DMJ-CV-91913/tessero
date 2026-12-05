@@ -4650,6 +4650,56 @@ static void test_fisher_exact_margin_bound(void)
     }
 }
 
+/* PRD-956 (b): the hypergeometric pmf's exponent loop took one step per unit of the population, 6.7e8 steps (5 s)
+   for [[1, 1e9], [1, 1]] and practically forever for 1e12 (a CI fuzz timeout through a wrapped-margin table). Long
+   runs are taken in one step now. For [[1, K], [1, 1]] the two-sided p-value is pmf(0) + pmf(1) of
+   hypergeom(K + 3, K + 1, 2), exactly (4K + 6) / ((K + 3)(K + 2)); the Lanczos method's own accuracy at this size
+   (its bases are within 1/K of 1 and raised to powers near K) is what the tolerance allows. At K = 1e18 (rtol < 0)
+   only returning is checked: pmf(2) never returned and is NaN now (a run past double precision), while pmf(0) and
+   pmf(1) are 0 from Boost's own early exit on an underflowing base, before and after this change (as in SciPy). */
+static void test_fisher_exact_pmf_runs(void)
+{
+    static const struct { double K, rtol; } cases[] = {{1e9, 1e-6}, {1e12, 1e-3}, {1e18, -1}};
+    int64_t sh22[2] = {2, 2};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const double K = cases[i].K;
+        double t[4] = {1, K, 1, 1};
+        tsr_result r[2];
+        tsr_arg a[2] = {arg_arr(t, 2, sh22), arg_none()};
+        const int rc = fa_call("stats.fisher_exact", 2, a, r, 2);
+        CHECK(rc == 0, "fisher_exact [[1, %g], [1, 1]] (rc %d: %s)", K, rc, tsr_fn_error());
+        if (rc == 0) {
+            const double p = fa_num(&r[1]), want = (4 * K + 6) / ((K + 3) * (K + 2));
+            if (cases[i].rtol < 0)
+                CHECK(isnan(p) || (p >= 0 && p <= 1), "fisher_exact [[1, %g], [1, 1]] returns a p-value (got %.17g)", K, p);
+            else
+                CHECK(fabs(p - want) <= cases[i].rtol * want, "fisher_exact [[1, %g], [1, 1]] p-value %.17g, exact %.17g",
+                      K, p, want);
+            fa_free(r, 2);
+        }
+    }
+}
+
+/* PRD-956 (a): binned_statistic_dd over a sample with no dimensions, shape (N, 0), read the first edge row of an
+   empty list (UBSan null reference, stats_fn_corr.cpp:1930). SciPy raises; so does Tessero, with SciPy's message. */
+static void test_binned_dd_no_dims(void)
+{
+    double dummy[1] = {0}, ones[3] = {1, 1, 1};
+    static const struct { int64_t n; const char *expect; } cases[] = {
+        {3, "object of too small depth for desired array"},
+        {0, "zero-size array to reduction operation minimum which has no identity"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        int64_t shs[2] = {cases[i].n, 0}, shv[1] = {cases[i].n};
+        tsr_result r[3];
+        tsr_arg a[2] = {arg_arr(dummy, 2, shs), arg_arr(ones, 1, shv)};
+        const int rc = fa_call("stats.binned_statistic_dd", 2, a, r, 3);
+        CHECK(rc != 0 && strstr(tsr_fn_error(), cases[i].expect), "binned_statistic_dd on a (%lld, 0) sample refuses (rc %d: %s)",
+              (long long)cases[i].n, rc, tsr_fn_error());
+        if (rc == 0) fa_free(r, 3);
+    }
+}
+
 int main(void)
 {
     test_alloc();
@@ -4711,6 +4761,8 @@ int main(void)
     test_ownership();
     test_savetxt_fmt();
     test_fisher_exact_margin_bound();
+    test_binned_dd_no_dims();
+    test_fisher_exact_pmf_runs();
     CHECK(tsr_allocated() == 0, "no leaked tessero allocations (%ld bytes)", (long)tsr_allocated());
     printf("libtessero %s simd=%d: %d checks, %d failures\n", tsr_version(), tsr_simd_level(), checks, failures);
     return failures ? 1 : 0;

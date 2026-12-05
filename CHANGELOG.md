@@ -18,6 +18,15 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
 
 ### Fixed
 
+- **The hypergeometric pmf no longer takes one step per unit of the population** (`stats.hypergeom.pmf`,
+  `stats.fisher_exact`, `special._hypergeom_pmf`; no change for any input that finished in about 2^20 steps, a few
+  milliseconds). Past about 100,000 the vendored Boost evaluation folds its exponents together by repeated
+  subtraction, so `stats.fisher_exact([[1, 1e9], [1, 1]])` took 5 s and a cell of 1e12, or a table of wrapped int64
+  margins, effectively never returned. Long runs of that loop are now taken in one step with the same identity, so
+  the call returns in milliseconds with a value as accurate as before, or NaN where double precision cannot carry
+  the result (a run past 2^42 steps: populations near 1e13 and up with a small count) (`THIRD_PARTY_NOTICES.md`).
+- **`stats.binned_statistic_dd` raises on a sample with no dimensions** (shape `(N, 0)`) with SciPy's message,
+  instead of reading past an empty list of bin edges.
 - **`stats.fisher_exact` returns instead of running for hours on a 2x2 table of huge cells** (no change for
   ordinary tables): the hypergeometric CDF and SF advance one support point per term, and the margins are int64
   that wrap, so a table of huge cells can describe a distribution whose support is about 1e18 wide. The sum is

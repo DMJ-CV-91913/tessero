@@ -23,7 +23,11 @@ difference. Each fixture file records this environment and NumPy's per-function 
 Examples are the Mathieu functions at infinite arguments, the spheroidal wave functions for large parameters,
 cdflib's non-central t sum, and the hypergeometric CDF and SF, which advance one support point per term and take
 hours on the wrapped int64 margins `stats.fisher_exact` can produce (the sum is capped and reports NaN past the
-cap). `tools/parity/crash_scan.py` evaluates each row in a forked process and
+cap). The hypergeometric pmf is the one slow loop Tessero shortens instead of capping: past 2^20 steps of Boost's
+exponent folding (populations near 1e6 and up with a small count; SciPy takes 5 s at 1e9 and never returns for
+wrapped margins), runs are taken at once, so the value is as accurate as SciPy's but not bit-identical to it there,
+and NaN past runs of 2^42 steps (populations near 1e13 and up), where neither could carry the result in doubles.
+`tools/parity/crash_scan.py` evaluates each row in a forked process and
 records those rows in `tools/parity/crashes-special.json`. The function's spec entry carries a `guard:` (or
 `capped:`), Tessero returns NaN there, and the fixture expects NaN.
 

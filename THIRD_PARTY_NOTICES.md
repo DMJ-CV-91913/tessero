@@ -101,6 +101,15 @@ are unchanged; the parity fixtures verify that.
   the parameters that reach them can be wrapped int64 margins whose support is about 1e18 wide (`stats.fisher_exact`
   over a table of huge cells; SciPy's own ufunc has the same shape). The sum stops after 2^24 terms and returns NaN,
   so the call returns instead of running for hours.
+- `boost/math/distributions/detail/hypergeometric_pdf.hpp` (`hypergeometric_pdf_lanczos_imp`, populations above
+  104729): the loop that folds the largest exponent into the second largest subtracts one multiple per step, about
+  N steps when a count is small (5 s for N = 1e9; endless for wrapped int64 margins, where the subtraction stops
+  changing a double). The first 2^20 steps are unchanged, so every input that finished within them gives the same
+  bits. Past that, a run of q steps on one pair is taken at once by the same identity (`fmod` for the exponent,
+  `pow(b0, q)` for the base, the e-factors folded into the bases first so their int counters cannot overflow). A run
+  longer than 2^42 steps returns NaN: b0's rounding raised to that power is a relative error above 2^-10, so the
+  double-precision result would carry no correct digit. A backstop of 4096 further steps also returns NaN and is not
+  reached by the Euclid-like recurrence. Boost's early exit on an underflowing base (a 0) is unchanged.
 - `scipy/boost_special_functions.h`, `user_overflow_error`: SciPy sets Python's `OverflowError` and returns 0;
   Tessero records the same message as the call's error, and the registry raises it after the element loop.
 - `scipy/cython_ports.hpp`, the `_unsafe` wrappers (`yn`, `kn`, `expn`, `bdtrc`, `bdtri`, `nbdtr*`, `pdtri`,

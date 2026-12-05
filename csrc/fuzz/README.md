@@ -122,6 +122,16 @@ and no artifact (the upload glob covers `crash-*` only). Regression check in `te
 |----|-----------|-----|-----|
 | E-6 | `stats.fisher_exact` -> vendored `boost/math/distributions/detail/hypergeometric_cdf.hpp` | the CDF and SF advance one support point per term, and wrapped int64 margins can describe a support about 1e18 wide: `[[2e18, 2e18], [2e18, 2e18]]` ran 27 s, past the 25 s per-input cap | the sum stops after 2^24 terms and reports NaN past it, so the call returns in milliseconds (Tessera local modification, `THIRD_PARTY_NOTICES.md`) |
 
+Scheduled nightly `fuzz routines`, 4 Dec 2026 (`6cd36607`), and the push CI `fuzz (libFuzzer, 60 s)`, 4 Dec 2026
+(`5cd35324`). Regression checks in `tests/test_main.c` (`test_binned_dd_no_dims`, `test_fisher_exact_pmf_runs`);
+reproducers `fuzz/corpus/routines/regress_E7_*` and `regress_E8_*` (default table, `FUZZ_SKIP_KNOWN`; each fails on
+the unpatched tree and replays clean). Neither is the `np_shape.c:2588` signed overflow noted on 26 Nov.
+
+| id | routine(s) | was | now |
+|----|-----------|-----|-----|
+| E-7 | `stats.binned_statistic_dd` | a sample of shape `(N, 0)` has no dimensions, and the routine read the first row of an empty list of bin edges (UBSan reference binding to null, `cxx/stats_fn_corr.cpp:1930`) | refused before any per-dimension read, with SciPy's message (`object of too small depth for desired array`, or the empty-reduction message when `N` is 0 and `range` is not given) |
+| E-8 | `stats.fisher_exact` -> vendored `boost/math/distributions/detail/hypergeometric_pdf.hpp` | the pmf's exponent loop subtracts one multiple per step, about N steps for a population N and a small count: a wrapped-margin table timed out at 26 s, `[[1, 1e9], [1, 1]]` takes 5 s | after 2^20 unchanged steps a run is taken at once by the same identity (`fmod`, `pow`), so the call returns in milliseconds with a value as accurate as before, or NaN for a run past 2^42 steps, where double precision cannot carry it (Tessera local modification, `THIRD_PARTY_NOTICES.md`) |
+
 Batch D (`scipy_csgraph.c`, `np_linalg.c`, `cxx/dist_disc.cpp`, vendored `xsf/specfun/specfun.h`). Regression checks in
 `tests/test_main.c` (`test_fuzz_batch_d`); reproducers `fuzz/corpus/routines/D-*` (default table; each fails on the
 unpatched tree and replays clean). `scipy_csgraph.c` is off the `float-cast-overflow` suppression list.

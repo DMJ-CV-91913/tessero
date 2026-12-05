@@ -16,7 +16,9 @@
 #include <boost/math/special_functions/prime.hpp>
 #include <boost/math/policies/error_handling.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 #ifdef BOOST_MATH_INSTRUMENT
 #include <typeinfo>
@@ -114,9 +116,48 @@ T hypergeometric_pdf_lanczos_imp(T /*dummy*/, std::uint64_t x, std::uint64_t r, 
    }
 #endif
 
+   // Tessera local modification (THIRD_PARTY_NOTICES.md): this loop folds the largest exponent into the second
+   // largest by repeated subtraction, one step per multiple: b0^e0 * b1^e1 = b0^(e0 - e1) * (b0 * b1)^e1. With one
+   // exponent near the population size and the other near 1 that is about N steps -- 6.7e8 (5 s) for
+   // stats.fisher_exact([[1, 1e9], [1, 1]]), about 1e18 for wrapped int64 margins, and endless once the subtraction
+   // no longer changes a double. The first 2^20 steps are the original ones, so every input that finished within
+   // them gives the same bits as before. Past that, a run of q steps on the same pair is taken at once with the
+   // same identity, b0^e0 * b1^e1 = b0^(e0 - q e1) * (b0^q * b1)^e1 (fmod, pow; the e-factors are folded into
+   // the bases first, as their int counters would overflow), which is as accurate as the q roundings it replaces.
+   // The loop then ends in a few Euclid steps. NaN when a run is too long for double precision to carry (below),
+   // and past a backstop that the recurrence does not reach.
+   std::uint64_t steps = 0;
+   constexpr std::uint64_t plain_steps = UINT64_C(1) << 20;
+   constexpr std::uint64_t max_steps = plain_steps + 4096;
+   bool folded = false;
    do{
-      exponents[sorted_indexes[0]] -= exponents[sorted_indexes[1]];
-      bases[sorted_indexes[1]] *= bases[sorted_indexes[0]];
+      if(++steps <= plain_steps)
+      {
+         exponents[sorted_indexes[0]] -= exponents[sorted_indexes[1]];
+         bases[sorted_indexes[1]] *= bases[sorted_indexes[0]];
+      }
+      else
+      {
+         if(steps > max_steps) return std::numeric_limits<T>::quiet_NaN();
+         if(!folded)
+         {
+            for(unsigned i = 0; i < 9; ++i)
+            {
+               bases[i] *= std::exp(static_cast<T>(base_e_factors[i]));
+               base_e_factors[i] = 0;
+            }
+            folded = true;
+         }
+         const T e0 = exponents[sorted_indexes[0]], e1 = exponents[sorted_indexes[1]];
+         const T rem = std::fmod(e0, e1);
+         const T q = std::round((e0 - rem) / e1);
+         // b0 carries a rounding of about epsilon, and b0^q multiplies it by q. Past q = 2^42 that is a relative
+         // error above 2^-10 (populations near 1e13 and up, where the double bases cannot even hold N - n exactly
+         // beyond 2^53): the result would be a number without a correct digit, so it is NaN, as the capped CDF is.
+         if(q * tools::epsilon<T>() > T(1) / 1024) return std::numeric_limits<T>::quiet_NaN();
+         exponents[sorted_indexes[0]] = rem;
+         bases[sorted_indexes[1]] *= std::pow(bases[sorted_indexes[0]], q);
+      }
       if((bases[sorted_indexes[1]] < tools::min_value<T>()) && (exponents[sorted_indexes[1]] != 0))
       {
          return 0;

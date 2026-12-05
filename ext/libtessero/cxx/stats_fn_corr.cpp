@@ -1544,6 +1544,12 @@ int binned_dd(const std::vector<V> &sample, int64_t N, const Arr &values, int st
     }
     if (stat != ST_COUNT && Vlen != N) return fail("The number of `values` elements must match the length of each `sample` dimension.");
     if ((int64_t)bins.size() != D) return fail("The dimension of bins must be equal to the dimension of the sample x.");
+    /* a sample with no dimensions (binned_statistic_dd over an (N, 0) array): SciPy raises -- sample.min(0) on an
+       empty array without `range`, numpy's "too small depth" otherwise. Refused here, before any per-dimension
+       read: the callers index the first dimension of the result (libFuzzer, stats_fn_corr.cpp:1930). */
+    if (D == 0)
+        return fail(!range.present && N == 0 ? "zero-size array to reduction operation minimum which has no identity"
+                                             : "object of too small depth for desired array");
     /* _bin_edges */
     V smin(D), smax(D);
     if (!range.present) {
