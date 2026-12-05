@@ -132,6 +132,14 @@ the unpatched tree and replays clean). Neither is the `np_shape.c:2588` signed o
 | E-7 | `stats.binned_statistic_dd` | a sample of shape `(N, 0)` has no dimensions, and the routine read the first row of an empty list of bin edges (UBSan reference binding to null, `cxx/stats_fn_corr.cpp:1930`) | refused before any per-dimension read, with SciPy's message (`object of too small depth for desired array`, or the empty-reduction message when `N` is 0 and `range` is not given) |
 | E-8 | `stats.fisher_exact` -> vendored `boost/math/distributions/detail/hypergeometric_pdf.hpp` | the pmf's exponent loop subtracts one multiple per step, about N steps for a population N and a small count: a wrapped-margin table timed out at 26 s, `[[1, 1e9], [1, 1]]` takes 5 s | after 2^20 unchanged steps a run is taken at once by the same identity (`fmod`, `pow`), so the call returns in milliseconds with a value as accurate as before, or NaN for a run past 2^42 steps, where double precision cannot carry it (Tessera local modification, `THIRD_PARTY_NOTICES.md`) |
 
+Scheduled nightly `fuzz routines`, 5 Dec 2026 (`4cc53849`). Regression check in `tests/test_main.c` (geomspace /
+logspace of an empty start with `num` = 2^58, in a child under an alarm on POSIX); reproducer
+`fuzz/corpus/routines/regress_E9_*` (the CI input; default table, `FUZZ_SKIP_KNOWN`).
+
+| id | routine(s) | was | now |
+|----|-----------|-----|-----|
+| E-9 | `np.geomspace`, `np.logspace` (`np_numeric.c` `linspace_core`) | an empty `start` / `stop` with `num` from a 0-d integer array (about 2^31) gives an empty `(num, 0)` result, but the core looped `num` times over the empty row: libFuzzer timeout after 25 s | an empty broadcast tail skips the loop, so the call returns at once with the same empty result |
+
 Batch D (`scipy_csgraph.c`, `np_linalg.c`, `cxx/dist_disc.cpp`, vendored `xsf/specfun/specfun.h`). Regression checks in
 `tests/test_main.c` (`test_fuzz_batch_d`); reproducers `fuzz/corpus/routines/D-*` (default table; each fails on the
 unpatched tree and replays clean). `scipy_csgraph.c` is off the `float-cast-overflow` suppression list.

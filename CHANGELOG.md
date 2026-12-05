@@ -18,6 +18,10 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
 
 ### Fixed
 
+- **`np.geomspace` and `np.logspace` return at once for an empty `start` / `stop` and a huge `num`** (no change for
+  any other input): the result is empty, shape `(num, 0)`, but the sequence core still made `num` passes over an
+  empty row, so a `num` near 2^31 took seconds and 2^58 never returned, in builds whose compiler keeps that loop
+  (the sanitizer and fuzzing builds; GCC's optimized Linux build already dropped it).
 - **The hypergeometric pmf no longer takes one step per unit of the population** (`stats.hypergeom.pmf`,
   `stats.fisher_exact`, `special._hypergeom_pmf`; no change for any input that finished in about 2^20 steps, a few
   milliseconds). Past about 100,000 the vendored Boost evaluation folds its exponents together by repeated

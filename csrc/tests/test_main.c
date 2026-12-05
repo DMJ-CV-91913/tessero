@@ -1300,6 +1300,38 @@ static void test_fuzz_batch_a(void)
     bn[3] = arg_int(-1);
     CHECK(fa_call("stats.boxcox_normplot", 4, bn, r, 2) == TSR_EARG, "F13 boxcox_normplot N=-1 refused");
 
+    /* geomspace / logspace with an empty start and a huge num: the result is empty, shape (num, 0), and comes back
+       at once (the sequence core looped num times over an empty row: a nightly fuzz timeout at num ~2^31).
+       num = 2^58 (just under the 2^59 dimension cap of tsr_shape_size) would never finish without the fix; POSIX
+       runs it in a child under an alarm so a regression is a failure, not a hung suite (Windows has no fork;
+       platform-debt PD-15). num = 2^62 is past the cap and refused as too big, before and after. */
+#if !defined(_WIN32)
+    {
+        const int64_t gnum = (int64_t)1 << 58;
+        fflush(NULL);
+        pid_t gp = fork();
+        if (gp == 0) {
+            alarm(20);
+            tsr_result gr[1];
+            tsr_arg ga[3] = {arg_arr(e0, 1, s0), arg_arr(e0, 1, s0), arg_int(gnum)};
+            if (fa_call("np.geomspace", 3, ga, gr, 1) != 0) _exit(3);
+            if (gr[0].arr.ndim != 2 || gr[0].arr.shape[0] != gnum || gr[0].arr.shape[1] != 0) _exit(4);
+            fa_free(gr, 1);
+            if (fa_call("np.logspace", 3, ga, gr, 1) != 0) _exit(5);
+            if (gr[0].arr.ndim != 2 || gr[0].arr.shape[0] != gnum || gr[0].arr.shape[1] != 0) _exit(6);
+            fa_free(gr, 1);
+            _exit(0);
+        }
+        int gst = -1;
+        CHECK(gp > 0 && waitpid(gp, &gst, 0) == gp && WIFEXITED(gst) && WEXITSTATUS(gst) == 0,
+              "geomspace/logspace([], [], 2^58) is an empty (2^58, 0) result at once (status %d)", gst);
+    }
+    {
+        tsr_arg gb[3] = {arg_arr(e0, 1, s0), arg_arr(e0, 1, s0), arg_int((int64_t)1 << 62)};
+        CHECK(fa_call("np.geomspace", 3, gb, r, 1) == TSR_EARG, "geomspace([], [], 2^62) refused: past the dimension cap");
+    }
+#endif
+
     /* F18: ecdf never advanced past a NaN (a 2-D fuzz input ran for minutes); SciPy wants 1-D, NaN-free */
     double sq4[4] = {1, 2, 3, 4}; int64_t s22[2] = {2, 2};
     tsr_arg ec[1] = {arg_arr(sq4, 2, s22)};

@@ -1956,7 +1956,9 @@ static int linspace_core(const tsr_array *start, const tsr_array *stop, int64_t 
         for (int d = nd - 1; d >= 0; d--) { if (++ix[d] < sh[d]) break; ix[d] = 0; }
     }
     double *p = (double *)y->a.data;
-    for (int64_t i = 0; i < num; i++)
+    /* an empty broadcast tail (m == 0) is an empty result whatever num is: no pass over num rows of nothing
+       (a fuzzed num of ~2^31 with an empty start spun here until the timeout) */
+    for (int64_t i = 0; m > 0 && i < num; i++)
         for (int64_t q = 0; q < m; q++) {
             double v = (double)i;
             if (div > 0) {
