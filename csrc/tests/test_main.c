@@ -10,6 +10,7 @@
 #endif
 #if !defined(_WIN32)
 #include <pthread.h>
+#include <sys/wait.h>
 #endif
 #include "../src/ops.h"
 #include "../src/vmath.h"
