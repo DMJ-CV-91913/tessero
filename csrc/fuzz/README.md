@@ -140,6 +140,14 @@ logspace of an empty start with `num` = 2^58, in a child under an alarm on POSIX
 |----|-----------|-----|-----|
 | E-9 | `np.geomspace`, `np.logspace` (`np_numeric.c` `linspace_core`) | an empty `start` / `stop` with `num` from a 0-d integer array (about 2^31) gives an empty `(num, 0)` result, but the core looped `num` times over the empty row: libFuzzer timeout after 25 s | an empty broadcast tail skips the loop, so the call returns at once with the same empty result |
 
+Scheduled nightly `fuzz routines`, 7 Dec 2026 (`384f939c`). Regression checks in `tests/test_main.c` (mismatched Q / R
+for all three routines, `p` = INT64_MAX, `k` = 1e300, `p` = NaN); reproducer `fuzz/corpus/routines/regress_E10_*`
+(the CI input; default table, `FUZZ_SKIP_KNOWN`).
+
+| id | routine(s) | was | now |
+|----|-----------|-----|-----|
+| E-10 | `slinalg.qr_delete`, `qr_insert`, `qr_update` (`np_linalg.c` `sl_qr_reconstruct`, `sl_arg_int`) | A = Q R was rebuilt reading R as `Q.shape[1]` rows without checking `R.shape[0]`: an R with fewer rows was read past its end (ASan heap-buffer-overflow at `sl_qr_reconstruct`); a NaN or out-of-range double `k` / `p` was cast to int64 unchecked (UBSan), `qr_delete` ignored a failed `p` conversion, and its `k + p` bound could overflow | R must have as many rows as Q has columns (SciPy refuses the mismatch too); `k` / `p` that are NaN or outside int64 are refused; the bound is checked without the sum. Valid inputs take the same path with the same arithmetic |
+
 Batch D (`scipy_csgraph.c`, `np_linalg.c`, `cxx/dist_disc.cpp`, vendored `xsf/specfun/specfun.h`). Regression checks in
 `tests/test_main.c` (`test_fuzz_batch_d`); reproducers `fuzz/corpus/routines/D-*` (default table; each fails on the
 unpatched tree and replays clean). `scipy_csgraph.c` is off the `float-cast-overflow` suppression list.

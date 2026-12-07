@@ -4459,8 +4459,11 @@ static double *sl_qr_reconstruct(const double *Q, const double *R, int64_t m, in
 
 static int sl_arg_int(const tsr_arg *a, int64_t *out)
 {
-    if (a->kind == 1) { *out = (a->flags & 1) ? a->ival : (int64_t)a->num; return 0; }
-    return -1;
+    if (a->kind != 1) return -1;
+    if (a->flags & 1) { *out = a->ival; return 0; }
+    if (!(a->num >= -0x1p63 && a->num < 0x1p63)) return -1;     /* NaN or out of int64 range: the cast is UB */
+    *out = (int64_t)a->num;
+    return 0;
 }
 
 /* qr_update(Q, R, u, v): the economic QR of (Q R + u v^T), canonicalised (scipy.linalg.qr_update). */
@@ -4469,6 +4472,7 @@ static int r_qr_update(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
     (void)ctx; (void)nres; (void)nargs;
     if (args[0].kind != 3 || args[0].arr.ndim != 2 || args[1].kind != 3 || args[1].arr.ndim != 2 || args[2].kind != 3 || args[3].kind != 3) { fn_set_error("qr_update: Q, R must be 2-D and u, v arrays"); return TSR_EARG; }
     const int64_t m = args[0].arr.shape[0], kk = args[0].arr.shape[1], n = args[1].arr.shape[1];
+    if (args[1].arr.shape[0] != kk) { fn_set_error("qr_update: R must have as many rows as Q has columns"); return TSR_EARG; }
     int64_t nq, nr, nu, nv;
     double *Q = mat_f64(&args[0], "Q", &nq); if (!Q) return TSR_ENOMEM;
     double *R = mat_f64(&args[1], "R", &nr); if (!R) { fn_free_doubles(Q, nq); return TSR_ENOMEM; }
@@ -4492,6 +4496,7 @@ static int r_qr_insert(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
     (void)ctx; (void)nres;
     if (args[0].kind != 3 || args[0].arr.ndim != 2 || args[1].kind != 3 || args[1].arr.ndim != 2 || args[2].kind != 3) { fn_set_error("qr_insert: Q, R must be 2-D and u an array"); return TSR_EARG; }
     const int64_t m = args[0].arr.shape[0], kk = args[0].arr.shape[1], n = args[1].arr.shape[1];
+    if (args[1].arr.shape[0] != kk) { fn_set_error("qr_insert: R must have as many rows as Q has columns"); return TSR_EARG; }
     int64_t kidx = 0;
     if (nargs < 4 || sl_arg_int(&args[3], &kidx) != 0) { fn_set_error("qr_insert: k must be an integer"); return TSR_EARG; }
     int col = 0;
@@ -4532,9 +4537,10 @@ static int r_qr_delete(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
     (void)ctx; (void)nres;
     if (args[0].kind != 3 || args[0].arr.ndim != 2 || args[1].kind != 3 || args[1].arr.ndim != 2) { fn_set_error("qr_delete: Q and R must be 2-D arrays"); return TSR_EARG; }
     const int64_t m = args[0].arr.shape[0], kk = args[0].arr.shape[1], n = args[1].arr.shape[1];
+    if (args[1].arr.shape[0] != kk) { fn_set_error("qr_delete: R must have as many rows as Q has columns"); return TSR_EARG; }
     int64_t kidx = 0, p = 1;
     if (nargs < 3 || sl_arg_int(&args[2], &kidx) != 0) { fn_set_error("qr_delete: k must be an integer"); return TSR_EARG; }
-    if (nargs > 3 && args[3].kind == 1) sl_arg_int(&args[3], &p);
+    if (nargs > 3 && args[3].kind == 1 && sl_arg_int(&args[3], &p) != 0) { fn_set_error("qr_delete: p must be an integer"); return TSR_EARG; }
     int col = 0;
     if (nargs > 4 && args[4].kind == 2 && args[4].str) { if (!strcmp(args[4].str, "col") || !strcmp(args[4].str, "column")) col = 1; else if (strcmp(args[4].str, "row") != 0) { fn_set_error("qr_delete: which must be 'row' or 'col'"); return TSR_EARG; } }
     int64_t nq, nr;
@@ -4544,7 +4550,7 @@ static int r_qr_delete(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
     double *A = sl_qr_reconstruct(Q, R, m, kk, n);
     if (!A) rc = TSR_ENOMEM;
     else if (col) {                                          /* delete p columns at kidx -> m x (n-p) */
-        if (kidx < 0 || p < 1 || kidx + p > n) { fn_set_error("qr_delete: bad column delete"); rc = TSR_EARG; }
+        if (kidx < 0 || p < 1 || kidx > n || p > n - kidx) { fn_set_error("qr_delete: bad column delete"); rc = TSR_EARG; }
         else {
             const int64_t nn = n - p;
             double *A2 = (double *)malloc(sizeof(double) * (size_t)(m * (nn > 0 ? nn : 1)));
@@ -4552,7 +4558,7 @@ static int r_qr_delete(const void *ctx, const tsr_arg *args, int nargs, tsr_resu
             else { for (int64_t i = 0; i < m; i++) { int64_t c = 0; for (int64_t j = 0; j < n; j++) if (j < kidx || j >= kidx + p) A2[i * nn + (c++)] = A[i * n + j]; } rc = sl_qr_canon_result(A2, m, nn, res); free(A2); }
         }
     } else {                                                 /* delete p rows at kidx -> (m-p) x n */
-        if (kidx < 0 || p < 1 || kidx + p > m) { fn_set_error("qr_delete: bad row delete"); rc = TSR_EARG; }
+        if (kidx < 0 || p < 1 || kidx > m || p > m - kidx) { fn_set_error("qr_delete: bad row delete"); rc = TSR_EARG; }
         else {
             const int64_t mm = m - p;
             double *A2 = (double *)malloc(sizeof(double) * (size_t)((mm > 0 ? mm : 1) * n));

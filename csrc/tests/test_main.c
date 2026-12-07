@@ -1486,6 +1486,31 @@ static void test_fuzz_batch_a(void)
     tsr_arg ls_a[2] = {arg_arr(sv, 2, s22), arg_arr(lb, 1, s2)};
     CHECK(fa_call("linalg.lstsq", 2, ls_a, r, 4) == TSR_EARG, "lstsq with a non-finite matrix refused (no dgelsd hang)");
 
+    /* CI libFuzzer: qr_delete/qr_insert/qr_update rebuilt A = Q R reading R as Q.shape[1] rows without checking
+       R.shape[0] (heap overread of R); SciPy refuses mismatched Q and R. qr_delete's k + p bound overflowed. */
+    {
+        int64_t q44[2] = {4, 4}, r24[2] = {2, 4}, s4[1] = {4}, q32[2] = {3, 2}, r22[2] = {2, 2};
+        double qd[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, rd[8] = {1, 2, 3, 4, 0, 5, 6, 7};
+        double ud[4] = {1, 1, 1, 1};
+        tsr_arg qd_a[3] = {arg_arr(qd, 2, q44), arg_arr(rd, 2, r24), arg_int(0)};
+        CHECK(fa_call("slinalg.qr_delete", 3, qd_a, r, 5) == TSR_EARG, "qr_delete with R rows != Q columns refused");
+        tsr_arg qi_a[4] = {arg_arr(qd, 2, q44), arg_arr(rd, 2, r24), arg_arr(ud, 1, s4), arg_int(0)};
+        CHECK(fa_call("slinalg.qr_insert", 4, qi_a, r, 5) == TSR_EARG, "qr_insert with R rows != Q columns refused");
+        tsr_arg qu_a[4] = {arg_arr(qd, 2, q44), arg_arr(rd, 2, r24), arg_arr(ud, 1, s4), arg_arr(ud, 1, s4)};
+        CHECK(fa_call("slinalg.qr_update", 4, qu_a, r, 4) == TSR_EARG, "qr_update with R rows != Q columns refused");
+        double q3[6] = {1, 0, 0, 1, 0, 0}, r2[4] = {2, 1, 0, 3};
+        tsr_arg ok_a[3] = {arg_arr(q3, 2, q32), arg_arr(r2, 2, r22), arg_int(0)};
+        rc = fa_call("slinalg.qr_delete", 3, ok_a, r, 5);
+        CHECK(rc == 0 && r[1].arr.shape[0] == 2 && r[1].arr.shape[1] == 2, "qr_delete of a matching 3x2 / 2x2 pair still works (rc %d: %s)", rc, tsr_fn_error());
+        if (rc == 0) fa_free(r, 5);
+        tsr_arg ov_a[4] = {arg_arr(q3, 2, q32), arg_arr(r2, 2, r22), arg_int(1), arg_int(INT64_MAX)};
+        CHECK(fa_call("slinalg.qr_delete", 4, ov_a, r, 5) == TSR_EARG, "qr_delete with p = INT64_MAX refused (no k + p overflow)");
+        tsr_arg kf_a[3] = {arg_arr(q3, 2, q32), arg_arr(r2, 2, r22), arg_num(1e300)};
+        CHECK(fa_call("slinalg.qr_delete", 3, kf_a, r, 5) == TSR_EARG, "qr_delete with k = 1e300 refused (no float->int64 cast UB)");
+        tsr_arg pn_a[4] = {arg_arr(q3, 2, q32), arg_arr(r2, 2, r22), arg_int(0), arg_num(NAN)};
+        CHECK(fa_call("slinalg.qr_delete", 4, pn_a, r, 5) == TSR_EARG, "qr_delete with p = NaN refused");
+    }
+
     /* F4: the .npy writer refuses a header the reader refuses (byte count beyond int64) */
     int64_t hs1[1] = {INT64_MAX - 7}, hs2[2] = {(int64_t)1 << 62, 4}, hs3[2] = {(int64_t)1 << 60, 8};
     char hdr[256];
