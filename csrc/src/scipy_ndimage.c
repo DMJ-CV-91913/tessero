@@ -369,7 +369,39 @@ static int r_binary_hit_or_miss(const void *ctx, const tsr_arg *args, int nargs,
     return TSR_OK;
 }
 
-/* iterate_structure(structure, iterations): the structure dilated by itself iterations-1 times. 2-D, 3x3 input. */
+/* The column set of one row of an n-fold sum of 3x3 offsets: an arithmetic progression lo..hi by step (0: the one
+   point lo == hi, 1: every integer, 2: every other one), or empty (ok == 0). */
+typedef struct { int64_t lo, hi; int step, ok; } is_ap;
+
+/* the n-fold sum of a column set B within {-1, 0, 1} (b[c + 1] != 0: offset c is in B) */
+static is_ap is_ap_nfold(const uint8_t b[3], int64_t n)
+{
+    is_ap r = {0, 0, 0, 1};
+    if (n == 0) return r;                                        /* the empty sum: {0} */
+    int lo = 2, hi = -2;
+    for (int c = -1; c <= 1; c++) if (b[c + 1]) { if (c < lo) lo = c; if (c > hi) hi = c; }
+    if (lo > hi) { r.ok = 0; return r; }
+    r.lo = n * lo; r.hi = n * hi;
+    r.step = lo == hi ? 0 : (lo == -1 && hi == 1 && !b[1]) ? 2 : 1;   /* {-1, 1} keeps the parity of n */
+    return r;
+}
+
+/* the sum of two progressions: an interval of two or more points fills the gaps of a step-2 one */
+static is_ap is_ap_add(is_ap x, is_ap y)
+{
+    is_ap r = {x.lo + y.lo, x.hi + y.hi, 0, x.ok && y.ok};
+    r.step = x.step == 0 ? y.step : y.step == 0 ? x.step : (x.step == 1 || y.step == 1) ? 1 : 2;
+    return r;
+}
+
+/* iterate_structure(structure, iterations): the structure dilated by itself iterations-1 times. 2-D, 3x3 input.
+   Each dilation pass ORs in[p + v] over v in s, so the result is s plus ni = iterations-1 copies of q = -s
+   (a Minkowski sum). It is built row by row instead of pass by pass: a row r of the ni-fold sum T of q takes
+   nm offsets from q's row -1, n1 from row +1 (n1 - nm = r) and the rest from row 0, and each such choice adds
+   one progression of columns (is_ap_nfold of each row's column set). Marking them through difference arrays
+   costs O(ni^2) in all; the old ni passes over the whole (2 ni + 3)^2 grid cost O(ni^3) and timed out the fuzzer
+   at a few thousand iterations. The output is the same, byte for byte (an exhaustive check against the pass
+   loop is in tests/test_main.c). */
 static int r_iterate_structure(const void *ctx, const tsr_arg *args, int nargs, tsr_result *res, int nres)
 {
     (void)ctx; (void)nres;
@@ -386,16 +418,46 @@ static int r_iterate_structure(const void *ctx, const tsr_arg *args, int nargs, 
         for (int k = 0; k < 9; k++) out[k] = s[k];
         return TSR_OK;
     }
-    const int64_t ni = iterations - 1, M = 3 + 2 * ni, N = 3 + 2 * ni, total = M * N;
+    const int64_t ni = iterations - 1, M = 3 + 2 * ni, N = 3 + 2 * ni, total = M * N, W = 2 * ni + 1;
     const int64_t sh[2] = {M, N};
     uint8_t *out = (uint8_t *)fn_result_array(&res[0], TSR_BOOL, 2, sh);
-    uint8_t *a = out ? (uint8_t *)calloc((size_t)total, 1) : NULL;
-    uint8_t *b = a ? (uint8_t *)malloc((size_t)total) : NULL;
-    if (!out || !a || !b) { free(a); free(b); return TSR_ENOMEM; }
-    for (int di = 0; di < 3; di++) for (int dj = 0; dj < 3; dj++) a[(ni + di) * N + (ni + dj)] = s[di * 3 + dj];
-    for (int64_t t = 0; t < ni; t++) { bin_pass3(a, b, M, N, s, 1, 0); uint8_t *tmp = a; a = b; b = tmp; }
-    for (int64_t i = 0; i < total; i++) out[i] = a[i];
-    free(a); free(b);
+    if (!out) return TSR_ENOMEM;
+    /* d1: step-1 difference array, d2: step-2 one (prefix summed at stride 2); W + 2 slots each for the hi + 2 end */
+    int64_t *d1 = (int64_t *)malloc((size_t)(W + 2) * sizeof(int64_t));
+    int64_t *d2 = d1 ? (int64_t *)malloc((size_t)(W + 2) * sizeof(int64_t)) : NULL;
+    uint8_t *row = d2 ? (uint8_t *)malloc((size_t)W) : NULL;
+    if (!row) { free(d1); free(d2); fn_results_free(&res[0], 1); return TSR_ENOMEM; }
+    memset(out, 0, (size_t)total);
+    uint8_t q[3][3];                                             /* q[a + 1][c + 1]: offset (a, c) is in -s */
+    for (int a = -1; a <= 1; a++) for (int c = -1; c <= 1; c++) q[a + 1][c + 1] = s[(1 - a) * 3 + (1 - c)];
+    for (int64_t r = -ni; r <= ni; r++) {
+        memset(d1, 0, (size_t)(W + 2) * sizeof(int64_t));
+        memset(d2, 0, (size_t)(W + 2) * sizeof(int64_t));
+        int any = 0;
+        for (int64_t nm = r < 0 ? -r : 0; 2 * nm + r <= ni; nm++) {      /* n1 = nm + r, nm + n1 <= ni */
+            const int64_t n1 = nm + r, n0 = ni - nm - n1;
+            const is_ap ap = is_ap_add(is_ap_add(is_ap_nfold(q[0], nm), is_ap_nfold(q[1], n0)), is_ap_nfold(q[2], n1));
+            if (!ap.ok) continue;
+            any = 1;
+            if (ap.step == 1) { d1[ap.lo + ni]++; d1[ap.hi + ni + 1]--; }
+            else { d2[ap.lo + ni]++; d2[ap.hi + ni + 2]--; }       /* step 0 (one point) or 2 */
+        }
+        if (!any) continue;
+        int64_t run = 0;
+        for (int64_t c = 0; c < W; c++) {
+            run += d1[c];
+            if (c >= 2) d2[c] += d2[c - 2];
+            row[c] = (uint8_t)(run > 0 || d2[c] > 0);
+        }
+        /* T's row r, column c - ni lands at (ni + 1 + r, ni + 1 + c - ni) and is shifted by every v in s */
+        for (int vr = -1; vr <= 1; vr++)
+            for (int vc = -1; vc <= 1; vc++) {
+                if (!s[(vr + 1) * 3 + (vc + 1)]) continue;
+                uint8_t *o = out + (ni + 1 + r + vr) * N + 1 + vc;
+                for (int64_t c = 0; c < W; c++) o[c] |= row[c];
+            }
+    }
+    free(d1); free(d2); free(row);
     return TSR_OK;
 }
 

@@ -1511,6 +1511,73 @@ static void test_fuzz_batch_a(void)
         CHECK(fa_call("slinalg.qr_delete", 4, pn_a, r, 5) == TSR_EARG, "qr_delete with p = NaN refused");
     }
 
+    /* CI libFuzzer (nightly 2026-12-08, E-11): ndimage.iterate_structure ran iterations-1 dilation passes over the
+       whole (2 ni + 3)^2 grid, O(ni^3), and timed out at a few thousand iterations. It is now built row by row in
+       O(ni^2). First: every one of the 512 3x3 structures, iterations 1..8, equals the pass loop byte for byte. */
+    {
+        int bad = 0, first = -1;
+        uint8_t ra[19 * 19], rb[19 * 19];
+        for (int mk = 0; mk < 512 && !bad; mk++) {
+            double sd[9]; uint8_t sm[9];
+            for (int k = 0; k < 9; k++) { sm[k] = (uint8_t)((mk >> k) & 1); sd[k] = sm[k] ? 1.0 : 0.0; }
+            const int64_t s33[2] = {3, 3};
+            for (int it = 1; it <= 8 && !bad; it++) {
+                const int ni = it - 1, M = 3 + 2 * ni;
+                memset(ra, 0, sizeof ra);
+                for (int di = 0; di < 3; di++) for (int dj = 0; dj < 3; dj++) ra[(ni + di) * M + (ni + dj)] = sm[di * 3 + dj];
+                for (int t = 0; t < ni; t++) {                  /* the reference pass: out(p) = OR over v in s of in(p + v) */
+                    for (int i = 0; i < M; i++) for (int j = 0; j < M; j++) {
+                        int v = 0;
+                        for (int di = -1; di <= 1; di++) for (int dj = -1; dj <= 1; dj++) {
+                            const int ii = i + di, jj = j + dj;
+                            if (sm[(di + 1) * 3 + (dj + 1)] && ii >= 0 && ii < M && jj >= 0 && jj < M && ra[ii * M + jj]) v = 1;
+                        }
+                        rb[i * M + j] = (uint8_t)v;
+                    }
+                    memcpy(ra, rb, (size_t)(M * M));
+                }
+                tsr_arg ia[2] = {arg_arr(sd, 2, s33), arg_int(it)};
+                rc = fa_call("ndimage.iterate_structure", 2, ia, r, 1);
+                if (rc != 0 || r[0].arr.shape[0] != M || r[0].arr.shape[1] != M || memcmp(r[0].arr.data, ra, (size_t)(M * M))) {
+                    bad = 1; first = mk * 16 + it;
+                }
+                if (rc == 0) fa_free(r, 1);
+            }
+        }
+        CHECK(!bad, "iterate_structure == the dilation pass loop for all 512 3x3 structures, iterations 1..8 (first bad mask*16+it %d)", first);
+    }
+    /* Second: iterations = 4001 used to need about 10^11 steps; it must now finish at once. The cross gives the
+       diamond |i| + |j| <= 4001 around the centre, 2 R (R + 1) + 1 cells. POSIX runs it in a child under an alarm so
+       a regression fails instead of hanging the suite (Windows has no fork; platform-debt PD-15). */
+#if !defined(_WIN32)
+    {
+        fflush(NULL);
+        pid_t ip = fork();
+        if (ip == 0) {
+            alarm(20);
+            double cr[9] = {0, 1, 0, 1, 1, 1, 0, 1, 0};
+            const int64_t s33[2] = {3, 3}, R = 4001, M = 2 * R + 1;
+            tsr_result ir[1];
+            tsr_arg ia[2] = {arg_arr(cr, 2, s33), arg_int(R)};
+            if (fa_call("ndimage.iterate_structure", 2, ia, ir, 1) != 0) _exit(3);
+            if (ir[0].arr.shape[0] != M || ir[0].arr.shape[1] != M) _exit(4);
+            const uint8_t *o = (const uint8_t *)ir[0].arr.data;
+            int64_t cnt = 0;
+            for (int64_t i = 0; i < M; i++) for (int64_t j = 0; j < M; j++) {
+                const int64_t ad = llabs(i - R) + llabs(j - R);
+                if (o[i * M + j] != (ad <= R)) _exit(5);
+                cnt += o[i * M + j];
+            }
+            if (cnt != 2 * R * (R + 1) + 1) _exit(6);
+            fa_free(ir, 1);
+            _exit(0);
+        }
+        int ist = -1;
+        CHECK(ip > 0 && waitpid(ip, &ist, 0) == ip && WIFEXITED(ist) && WEXITSTATUS(ist) == 0,
+              "iterate_structure(cross, 4001) is the 8003x8003 diamond at once (status %d)", ist);
+    }
+#endif
+
     /* F4: the .npy writer refuses a header the reader refuses (byte count beyond int64) */
     int64_t hs1[1] = {INT64_MAX - 7}, hs2[2] = {(int64_t)1 << 62, 4}, hs3[2] = {(int64_t)1 << 60, 8};
     char hdr[256];
