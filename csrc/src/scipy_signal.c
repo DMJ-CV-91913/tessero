@@ -8322,6 +8322,7 @@ static int r_istft(const void *ctx, const tsr_arg *args, int nargs, tsr_result *
     (void)ctx; (void)nres;
     if (args[0].kind != 3 || args[0].arr.ndim != 2) { fn_set_error("istft: Zxx must be a 2-D array"); return TSR_EARG; }
     const int64_t F = args[0].arr.shape[0], nseg = args[0].arr.shape[1];
+    if (F < 1) { fn_set_error("istft: Zxx must have at least one frequency row"); return TSR_EARG; }
     const double fs = (nargs > 1 && args[1].kind == 1) ? args[1].num : 1.0;
     const int onesided = (nargs > 6 && args[6].kind == 4) ? (args[6].num != 0.0) : 1;
     const int boundary = (nargs > 7 && args[7].kind == 4) ? (args[7].num != 0.0) : 1;
@@ -8387,7 +8388,8 @@ static int r_istft(const void *ctx, const tsr_arg *args, int nargs, tsr_result *
             }
         }
         const int64_t start = boundary ? nperseg / 2 : 0;
-        const int64_t L = (boundary ? outlen - nperseg / 2 : outlen) - start;
+        int64_t L = (boundary ? outlen - nperseg / 2 : outlen) - start;
+        if (L < 0) L = 0;                      /* no segments: SciPy's boundary slice of the short output is empty */
         double *tout = (double *)fn_result_array(&res[0], TSR_F64, 1, (int64_t[]){L});
         double *xout = onesided ? (double *)fn_result_array(&res[1], TSR_F64, 1, (int64_t[]){L})
                                 : (double *)fn_result_array(&res[1], TSR_C128, 1, (int64_t[]){L});

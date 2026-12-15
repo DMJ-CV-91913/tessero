@@ -1578,6 +1578,23 @@ static void test_fuzz_batch_a(void)
     }
 #endif
 
+    /* CI libFuzzer (nightly 2026-12-10, E-12): signal.istft with an explicit nperseg took a Zxx with no frequency
+       rows and read its DC row anyway (heap overread of a zero-length buffer). SciPy cannot invert an empty
+       frequency axis either: refused. With no segments, SciPy's boundary slice x[nperseg//2:-(nperseg//2)] of the
+       short output is empty; the length used to come out negative. */
+    {
+        double zd[4] = {0, 0, 0, 0};
+        const int64_t f0[2] = {0, 4}, s0[2] = {3, 0};
+        tsr_arg yes = arg_num(1.0); yes.kind = 4;
+        tsr_arg e0[8] = {arg_arr(zd, 2, f0), arg_num(1.0), arg_none(), arg_int(4), arg_none(), arg_none(), yes, yes};
+        CHECK(fa_call("signal.istft", 8, e0, r, 2) == TSR_EARG, "istft of a Zxx with 0 frequency rows refused");
+        tsr_arg e1[8] = {arg_arr(zd, 2, s0), arg_num(1.0), arg_none(), arg_int(4), arg_none(), arg_none(), yes, yes};
+        rc = fa_call("signal.istft", 8, e1, r, 2);
+        CHECK(rc == 0 && r[0].arr.shape[0] == 0 && r[1].arr.shape[0] == 0,
+              "istft of a Zxx with 0 segments gives empty t and x (rc %d: %s)", rc, tsr_fn_error());
+        if (rc == 0) fa_free(r, 2);
+    }
+
     /* F4: the .npy writer refuses a header the reader refuses (byte count beyond int64) */
     int64_t hs1[1] = {INT64_MAX - 7}, hs2[2] = {(int64_t)1 << 62, 4}, hs3[2] = {(int64_t)1 << 60, 8};
     char hdr[256];
