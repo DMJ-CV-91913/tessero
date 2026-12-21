@@ -144,6 +144,12 @@ namespace amos {
        doubles), so results are unchanged; it is specfun.h's helper of the same name. */
     inline int tsr_x86_int(double v) { return (v == v && v > -2147483649.0 && v < 2147483648.0) ? (int)v : (-2147483647 - 1); }
 
+    /* Tessero local modification (fuzz finding E-14): with an order in [INT_MAX, 2^31) the truncated order is
+       INT_MAX, and the index of the last order, inu + n - 1, overflowed int (signed overflow in SciPy too, e.g.
+       hankel2(2147483647.5, z) with Re(z) < 0). tsr_x86_isum computes a + b - 1 modulo 2^32, the value SciPy's
+       x86-64 builds compute (INT_MAX for that case), so it is defined and the results are unchanged. */
+    inline int tsr_x86_isum(int a, int b) { return (int)(unsigned)((unsigned)a + (unsigned)b - 1u); }
+
     constexpr double d1mach[5] = {
         2.2250738585072014e-308, /* np.finfo(np.float64).tiny      */
         1.7976931348623157e+308, /* np.finfo(np.float64).max       */
@@ -3957,7 +3963,7 @@ namespace amos {
         x = std::real(z);
         iaz = tsr_x86_int(az);
         ifnu = tsr_x86_int(fnu);
-        inu = ifnu + n - 1;
+        inu = tsr_x86_isum(ifnu, n);
         at = iaz + 1;
         ck = at / z;
         rz = 2. / z;
@@ -4235,7 +4241,7 @@ namespace amos {
 
         az = std::abs(z);
         inu = tsr_x86_int(fnu);
-        idnu = inu + n - 1;
+        idnu = tsr_x86_isum(inu, n);
         fdnu = idnu;
         magz = az;
         amagz = magz + 1;
@@ -5172,7 +5178,7 @@ namespace amos {
         ang = hpi * (fnu - inu);
         c2 = std::complex<double>(cos(ang), sin(ang));
         zar = c2;
-        in = inu + n - 1;
+        in = tsr_x86_isum(inu, n);
         in = in % 4;
         c2 *= cip[in];
         if (yy <= 0.0) {
@@ -5335,7 +5341,7 @@ namespace amos {
                     // C      STR = C2R*S1R - C2I*S1I
                     // C      C2I = C2R*S1I + C2I*S1R
                     // C      C2R = STR
-                    in = (inu + nd - 1) % 4;
+                    in = tsr_x86_isum(inu, nd) % 4;
                     c2 = zar * cip[in];
                     if (yy <= 0.0) {
                         c2 = std::conj(c2);
@@ -5680,7 +5686,7 @@ namespace amos {
         csgn = std::complex<double>(0.0, sgn);
         inu = tsr_x86_int(fnu);
         fnf = fnu - inu;
-        ifn = inu + n - 1;
+        ifn = tsr_x86_isum(inu, n);
         ang = fnf * sgn;
         cspn = std::complex<double>(cos(ang), sin(ang));
         if (ifn % 2 == 1) {
@@ -6142,7 +6148,7 @@ namespace amos {
         if (yy <= 0.0) {
             csgn = -csgn;
         }
-        ifn = inu + n - 1;
+        ifn = tsr_x86_isum(inu, n);
         ang = fnf * sgn;
         cspn = std::complex<double>(cos(ang), sin(ang));
         if (ifn % 2 == 1) {
