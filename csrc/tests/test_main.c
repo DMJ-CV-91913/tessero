@@ -2071,6 +2071,22 @@ static void test_fuzz_batch_b(void)
         free_results(r, 1);
     } else CHECK(0, "dpss(4096) failed: %s", tsr_fn_error());
     CHECK(fzb_call("windows.dpss", 3, (tsr_arg[]){arg_int(4096), arg_num(17), arg_int(4096)}, 1, r) == TSR_EARG, "N13 dpss(4096, 17, Kmax=4096) refused, not run for minutes");
+
+    /* CI libFuzzer (nightly 2026-12-20, E-13): np.unravel_index multiplied its shape out unchecked, and shape_arg_ex
+       lets any shape with a zero dimension through, so (huge, 4995711, 0) overflowed int64 (UBSan). NumPy's
+       PyArray_OverflowMultiplyList goes left to right: an overflow before the first zero is refused ("dimensions
+       are too large"), and after it the size is 0, so every index is out of bounds. */
+    {
+        const int64_t H = 3621423448288360820;
+        int64_t u1[3] = {H, 4995711, 0}, u2[3] = {0, H, 4995711}, u3[4] = {5, 0, H, H}, s3s[1] = {3}, s4s[1] = {4};
+        CHECK(fzb_call("np.unravel_index", 3, (tsr_arg[]){arg_int(0), arg_arr_dt(u1, TSR_I64, 1, s3s), arg_str("C")}, 3, r) == TSR_EARG,
+              "E-13 unravel_index(0, (huge, 4995711, 0)) refused: overflow before the zero dimension");
+        CHECK(strstr(tsr_fn_error(), "dimensions are too large") != NULL, "E-13 NumPy's message (%s)", tsr_fn_error());
+        CHECK(fzb_call("np.unravel_index", 3, (tsr_arg[]){arg_int(0), arg_arr_dt(u2, TSR_I64, 1, s3s), arg_str("F")}, 3, r) == TSR_EARG
+              && strstr(tsr_fn_error(), "out of bounds") != NULL, "E-13 unravel_index(0, (0, huge, 4995711)) is out of bounds (%s)", tsr_fn_error());
+        CHECK(fzb_call("np.unravel_index", 3, (tsr_arg[]){arg_int(0), arg_arr_dt(u3, TSR_I64, 1, s4s), arg_str("C")}, 4, r) == TSR_EARG
+              && strstr(tsr_fn_error(), "out of bounds") != NULL, "E-13 unravel_index(0, (5, 0, huge, huge)) is out of bounds (%s)", tsr_fn_error());
+    }
 }
 
 /* fuzz batch C: interpolate.splantider/splder/insert/spalde/NdPPoly/NdBSpline and the hierarchy routines trusted

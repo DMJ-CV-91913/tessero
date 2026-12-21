@@ -2584,8 +2584,18 @@ static int r_unravel_index(const void *ctx, const tsr_arg *args, int nargs, tsr_
             return TSR_EARG;
         }
     }
-    int64_t size = 1;                                     /* fits int64: checked by shape_arg_ex */
-    for (int d = 0; d < nd; d++) size *= sh[d];
+    /* numpy's PyArray_OverflowMultiplyList: the product left to right, 0 at the first zero dimension, an
+       overflow before it is an error. shape_arg_ex lets any shape with a zero dimension through, so
+       (huge, huge, 0) must be refused here, and the product must stop at the zero */
+    int64_t size = 1;
+    for (int d = 0; d < nd; d++) {
+        if (sh[d] == 0) { size = 0; break; }
+        if (size > INT64_MAX / sh[d]) {
+            fn_set_error("dimensions are too large; arrays and shapes with a total size greater than 'intp' are not supported.");
+            return TSR_EARG;
+        }
+        size *= sh[d];
+    }
     const int64_t n = tsr_shape_size(hi.a.ndim, hi.a.shape);
     if (check_total((double)n * (double)nd, 8) < 0) return TSR_ENOMEM;
     tsr_result *items = fn_result_seq(&res[0], nd);
