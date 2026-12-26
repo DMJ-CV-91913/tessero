@@ -1342,6 +1342,11 @@ static int r_simpson(const void *ctx, const tsr_arg *args, int nargs, tsr_result
             own_free(&ysrc); own_free(&xsrc); fn_set_error("If given, shape of x must be 1-D or the same as y."); return TSR_EARG;
         } else if (x->shape[ax] != N) {
             own_free(&ysrc); own_free(&xsrc); fn_set_error("If given, length of x along axis must be the same as y."); return TSR_EARG;
+        } else {                                         /* off the axis x and y broadcast (scipy's array arithmetic) */
+            int32_t bnd;
+            int64_t bsh[TSR_MAXDIM];
+            if ((rc = bshape(nd, y->shape, nd, x->shape, &bnd, bsh)) < 0 || (rc = v_broadcast(&ysrc.a, nd, bsh)) < 0
+                || (rc = v_broadcast(&xsrc.a, nd, bsh)) < 0) { own_free(&ysrc); own_free(&xsrc); return rc; }
         }
     } else {
         const tsr_arg *da = argk(args, nargs, 2);

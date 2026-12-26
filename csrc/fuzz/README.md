@@ -148,6 +148,15 @@ for all three routines, `p` = INT64_MAX, `k` = 1e300, `p` = NaN); reproducer `fu
 |----|-----------|-----|-----|
 | E-10 | `slinalg.qr_delete`, `qr_insert`, `qr_update` (`np_linalg.c` `sl_qr_reconstruct`, `sl_arg_int`) | A = Q R was rebuilt reading R as `Q.shape[1]` rows without checking `R.shape[0]`: an R with fewer rows was read past its end (ASan heap-buffer-overflow at `sl_qr_reconstruct`); a NaN or out-of-range double `k` / `p` was cast to int64 unchecked (UBSan), `qr_delete` ignored a failed `p` conversion, and its `k + p` bound could overflow | R must have as many rows as Q has columns (SciPy refuses the mismatch too); `k` / `p` that are NaN or outside int64 are refused; the bound is checked without the sum. Valid inputs take the same path with the same arithmetic |
 
+Scheduled nightly `fuzz routines`, 23 to 25 Dec 2026 (`8d0bfd5e`). Regression checks in `tests/test_main.c` (SciPy's
+values for shapes that broadcast from either side, along both axes, with even and two-point lengths and in 3-D; shapes
+that do not broadcast refused); reproducer `fuzz/corpus/routines/regress_E15_*` (the CI input; default table,
+`FUZZ_SKIP_KNOWN`).
+
+| id | routine(s) | was | now |
+|----|-----------|-----|-----|
+| E-15 | `np.simpson` (`np_numeric.c` `r_simpson`) | an n-D `x` was checked only along `axis` and then read with `y`'s shape: shorter in another dimension, it was read past its end (ASan heap-buffer-overflow in `rd_f64`); longer, its extra rows were ignored | `x` and `y` broadcast off the axis as in SciPy, and shapes that do not broadcast are refused. A 1-D `x`, or an `x` of `y`'s shape, takes the same path with the same arithmetic |
+
 Batch D (`scipy_csgraph.c`, `np_linalg.c`, `cxx/dist_disc.cpp`, vendored `xsf/specfun/specfun.h`). Regression checks in
 `tests/test_main.c` (`test_fuzz_batch_d`); reproducers `fuzz/corpus/routines/D-*` (default table; each fails on the
 unpatched tree and replays clean). `scipy_csgraph.c` is off the `float-cast-overflow` suppression list.

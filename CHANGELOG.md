@@ -18,6 +18,11 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
 
 ### Fixed
 
+- **`np.simpson` broadcasts an n-D `x` against `y`, as SciPy does** (no change for a 1-D `x` or an `x` of `y`'s
+  shape): only the length along `axis` was checked. An `x` shorter than `y` in another dimension was read past its
+  end, and one longer than `y` there lost its extra rows. `y` of shape (3, 5) with `x` of shape (1, 5) now gives
+  SciPy's three values, `y` (1, 5) with `x` (3, 5) gives three values instead of one, and shapes that do not
+  broadcast are refused.
 - **`np.geomspace` and `np.logspace` return at once for an empty `start` / `stop` and a huge `num`** (no change for
   any other input): the result is empty, shape `(num, 0)`, but the sequence core still made `num` passes over an
   empty row, so a `num` near 2^31 took seconds and 2^58 never returned, in builds whose compiler keeps that loop

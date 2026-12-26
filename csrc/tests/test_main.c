@@ -2108,6 +2108,51 @@ static void test_fuzz_batch_b(void)
             } else CHECK(0, "E-14 %s failed: %s", hv[k], tsr_fn_error());
         }
     }
+
+    /* E-15: off the axis simpson's x and y broadcast, as scipy.integrate.simpson's do (values: SciPy 1.17.1);
+       y is i % 7 + 0.5 and x the running sum of i % 3 + 1 along the axis */
+    {
+        static const struct { int nd, ax, nout; int64_t ys[3], xs[3]; double want[12]; } sc[] = {
+            {2, 1, 3, {3, 5}, {3, 5}, {19.444444444444443, 19.22222222222222, 41.63888888888889}},
+            {2, 1, 3, {3, 5}, {1, 5}, {19.444444444444443, 30.66666666666667, 38.19444444444444}},
+            {2, 1, 3, {1, 5}, {3, 5}, {19.444444444444443, 17.47222222222222, 22.416666666666668}},
+            {2, 0, 3, {5, 3}, {5, 1}, {29.333333333333336, 29.555555555555557, 32.30555555555556}},
+            {2, 0, 3, {5, 1}, {5, 3}, {10.0, 20.0, 30.0}},
+            {2, 1, 3, {3, 4}, {1, 4}, {11.166666666666666, 31.958333333333336, 17.166666666666668}},
+            {2, 1, 3, {3, 2}, {1, 2}, {2.0, 6.0, 10.0}},
+            {3, 2, 12, {3, 1, 5}, {1, 4, 5}, {19.444444444444443, 17.47222222222222, 22.416666666666668, 19.444444444444443,
+                                              30.66666666666667, 19.22222222222222, 37.08333333333333, 30.66666666666667,
+                                              38.19444444444444, 43.138888888888886, 41.63888888888889, 38.19444444444444}},
+            {2, 1, -1, {3, 5}, {2, 5}, {0}},
+            {2, 1, -1, {2, 5}, {3, 5}, {0}},
+            {2, 0, -1, {5, 3}, {5, 2}, {0}},
+            {2, 1, -1, {3, 5}, {0, 5}, {0}},
+            {3, 2, -1, {3, 2, 5}, {3, 4, 5}, {0}},
+        };
+        const int id = tsr_fn_find("np.simpson");
+        const int64_t start = tsr_allocated();
+        for (size_t c = 0; id >= 0 && c < sizeof sc / sizeof sc[0]; c++) {
+            double yv[30], xv[60];
+            int64_t ny = 1, nx = 1, st = 1;
+            for (int d = 0; d < sc[c].nd; d++) { ny *= sc[c].ys[d]; nx *= sc[c].xs[d]; if (d > sc[c].ax) st *= sc[c].xs[d]; }
+            for (int64_t i = 0; i < ny; i++) yv[i] = (double)(i % 7) + 0.5;
+            for (int64_t i = 0; i < nx; i++) xv[i] = (double)(i % 3) + 1.0 + (i / st % sc[c].xs[sc[c].ax] ? xv[i - st] : 0.0);
+            tsr_arg sa[4] = {arg_arr(yv, sc[c].nd, sc[c].ys), arg_arr(xv, sc[c].nd, sc[c].xs), arg_none(), arg_int(sc[c].ax)};
+            const int rc = tsr_fn_routine(id, 4, sa, 1, r);
+            if (sc[c].nout < 0) {
+                CHECK(rc < 0 && strstr(tsr_fn_error(), "could not be broadcast") != NULL, "E-15 simpson case %d refused (rc %d, %s)", (int)c, rc, tsr_fn_error());
+                if (rc == 0) free_results(r, 1);
+                continue;
+            }
+            CHECK(rc == 0 && r[0].arr.ndim == sc[c].nd - 1 && tsr_shape_size(r[0].arr.ndim, r[0].arr.shape) == sc[c].nout, "E-15 simpson case %d has scipy's shape (rc %d)", (int)c, rc);
+            if (rc != 0) continue;
+            int ok = tsr_shape_size(r[0].arr.ndim, r[0].arr.shape) == sc[c].nout;
+            for (int i = 0; ok && i < sc[c].nout; i++) ok = CLOSE(((const double *)r[0].arr.data)[i], sc[c].want[i], 1e-14);
+            CHECK(ok, "E-15 simpson case %d gives scipy's values", (int)c);
+            free_results(r, 1);
+        }
+        CHECK(id >= 0 && tsr_allocated() == start, "E-15 simpson leaves no allocation behind");
+    }
 }
 
 /* fuzz batch C: interpolate.splantider/splder/insert/spalde/NdPPoly/NdBSpline and the hierarchy routines trusted
