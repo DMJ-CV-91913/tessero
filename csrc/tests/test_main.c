@@ -2088,21 +2088,20 @@ static void test_fuzz_batch_b(void)
               && strstr(tsr_fn_error(), "out of bounds") != NULL, "E-13 unravel_index(0, (5, 0, huge, huge)) is out of bounds (%s)", tsr_fn_error());
     }
 
-    /* CI libFuzzer (nightly 2026-12-19, E-14): special.h2vp at an order whose truncation is INT_MAX (here v + 1 =
-       2147483647.5) with Re(z) < 0 reached AMOS unk2's last-order index inu + n - 1, a signed int overflow (UBSan;
-       in SciPy too). tsr_x86_isum gives the wrapped value SciPy's x86-64 build computes: the results below are
-       SciPy 1.17.1's for the same arguments. */
+    /* E-14: orders that truncate to INT_MAX with Re(z) < 0, against SciPy 1.17.1. Near z = -v AMOS works from
+       1 - (z/v)^2 ~ 1/v, so rounding moves the derivative by about v * eps of its size: that is the limit. */
     {
         static const char *const hv[2] = {"special.h1vp", "special.h2vp"};
         const double want[2][2] = {{-4.2752082411067404e-07, -2.4682882441274504e-07}, {4.2752146801861533e-07, -2.468299467514308e-07}};
+        const double v = 2147483646.5, lim = v * 0x1p-52;
         double zz[2] = {-2147483647.5, 1.0};
         int64_t s1z[1] = {1};
         for (int k = 0; k < 2; k++) {
             const int id = tsr_fn_find(hv[k]);
-            tsr_arg ha[2] = {arg_num(2147483646.5), arg_arr_dt(zz, TSR_C128, 1, s1z)};
+            tsr_arg ha[2] = {arg_num(v), arg_arr_dt(zz, TSR_C128, 1, s1z)};
             if (id >= 0 && tsr_fn_routine(id, 2, ha, 1, r) == 0) {
                 const double *h = (const double *)r[0].arr.data;
-                CHECK(fabs(h[0] - want[k][0]) <= 1e-9 * fabs(want[k][0]) && fabs(h[1] - want[k][1]) <= 1e-9 * fabs(want[k][1]),
+                CHECK(hypot(h[0] - want[k][0], h[1] - want[k][1]) <= lim * hypot(want[k][0], want[k][1]),
                       "E-14 %s(2147483646.5, -2147483647.5+1j) matches SciPy (%.17g%+.17gj)", hv[k], h[0], h[1]);
                 free_results(r, 1);
             } else CHECK(0, "E-14 %s failed: %s", hv[k], tsr_fn_error());
