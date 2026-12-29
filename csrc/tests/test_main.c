@@ -2152,6 +2152,34 @@ static void test_fuzz_batch_b(void)
         }
         CHECK(id >= 0 && tsr_allocated() == start, "E-15 simpson leaves no allocation behind");
     }
+
+    /* E-16: kmeans ends once its code book repeats: with a negative thresh, and where rounding makes it alternate */
+#if !defined(_WIN32)
+    {
+        fflush(NULL);
+        const pid_t kp = fork();
+        if (kp == 0) {
+            alarm(20);
+            tsr_result kr[2];
+            double o1[4] = {0, 1, 10, 11}, g1[2] = {0, 10};
+            double o2[7] = {9007199254741020.0, 9007199254741016.0, 9007199254741018.0, 9007199254740996.0, 9007199254741014.0, 9007199254741012.0, 9007199254741010.0};
+            double g2[3] = {9007199254741014.0, 9007199254741008.0, 9007199254740996.0};
+            const int id = tsr_fn_find("cluster.kmeans");
+            tsr_arg ka[4] = {arg_arr(o1, 2, (int64_t[]){4, 1}), arg_arr(g1, 2, (int64_t[]){2, 1}), arg_int(20), arg_num(-1)};
+            if (id < 0 || tsr_fn_routine(id, 4, ka, 2, kr) != 0) _exit(3);
+            const double *c1 = (const double *)kr[0].arr.data;
+            if (kr[0].arr.shape[0] != 2 || c1[0] != 0.5 || c1[1] != 10.5 || kr[1].num != 0.5) _exit(4);
+            free_results(kr, 2);
+            tsr_arg kb[2] = {arg_arr(o2, 2, (int64_t[]){7, 1}), arg_arr(g2, 2, (int64_t[]){3, 1})};
+            if (tsr_fn_routine(id, 2, kb, 2, kr) != 0 || kr[0].arr.shape[0] != 3) _exit(5);
+            free_results(kr, 2);
+            _exit(0);
+        }
+        int kst = -1;
+        CHECK(kp > 0 && waitpid(kp, &kst, 0) == kp && WIFEXITED(kst) && WEXITSTATUS(kst) == 0,
+              "E-16 kmeans returns for a negative thresh and for an alternating code book (status %d)", kst);
+    }
+#endif
 }
 
 /* fuzz batch C: interpolate.splantider/splder/insert/spalde/NdPPoly/NdBSpline and the hierarchy routines trusted

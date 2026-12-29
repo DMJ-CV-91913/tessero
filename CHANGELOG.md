@@ -18,6 +18,10 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
 
 ### Fixed
 
+- **`cluster.kmeans` always returns** (no change wherever it returned before): the loop ends when the mean distortion
+  changes by at most `thresh`, which never happens for a negative `thresh`, or when rounding makes the code book
+  alternate between two states (values that differ only in their last digits). It now also ends when an earlier code
+  book comes back, since later passes can only repeat.
 - **`np.simpson` broadcasts an n-D `x` against `y`, as SciPy does** (no change for a 1-D `x` or an `x` of `y`'s
   shape): only the length along `axis` was checked. An `x` shorter than `y` in another dimension was read past its
   end, and one longer than `y` there lost its extra rows. `y` of shape (3, 5) with `x` of shape (1, 5) now gives

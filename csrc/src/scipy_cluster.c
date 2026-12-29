@@ -133,11 +133,16 @@ static int r_kmeans(const void *ctx, const tsr_arg *args, int nargs, tsr_result 
     double *sums = cb ? (double *)malloc((size_t)(nc * f) * sizeof(double)) : NULL;
     int64_t *counts = sums ? (int64_t *)malloc((size_t)nc * sizeof(int64_t)) : NULL;
     int64_t *label = counts ? (int64_t *)malloc((size_t)n * sizeof(int64_t)) : NULL;
-    int rc = (!obs || !g || !cb || !sums || !counts || !label) ? TSR_ENOMEM : TSR_OK;
+    double *seen = label ? (double *)malloc((size_t)(nc * f) * sizeof(double)) : NULL;
+    int rc = (!obs || !g || !cb || !sums || !counts || !label || !seen) ? TSR_ENOMEM : TSR_OK;
     double cur_avg = 0.0;
     if (rc == TSR_OK) {
         for (int64_t i = 0; i < nc * f; i++) cb[i] = g[i];
         double prev_avg = INFINITY, diff = INFINITY;
+        /* a pass depends on the code book alone, so when an earlier one (kept at pass 1, 2, 4, ...) comes back, everything
+           after one more pass is a repeat */
+        int64_t pass = 0, mark = 1, nseen = -1;
+        int back = 0;
         while (diff > thresh && nc > 0) {
             double sumdist = 0.0;
             for (int64_t i = 0; i < n; i++) {
@@ -157,12 +162,15 @@ static int r_kmeans(const void *ctx, const tsr_arg *args, int nargs, tsr_result 
             int64_t w = 0;                                   /* compact non-empty centroids (drop empties) */
             for (int64_t c = 0; c < nc; c++) if (counts[c] > 0) { for (int64_t j = 0; j < f; j++) cb[w * f + j] = sums[c * f + j] / (double)counts[c]; w++; }
             nc = w;
+            if (back) break;
+            back = nc == nseen && memcmp(cb, seen, (size_t)(nc * f) * sizeof(double)) == 0;
+            if (++pass == mark) { memcpy(seen, cb, (size_t)(nc * f) * sizeof(double)); nseen = nc; mark *= 2; }
         }
         double *cout = (double *)fn_result_array(&res[0], TSR_F64, 2, (int64_t[]){nc, f});
         if (!cout) rc = TSR_ENOMEM;
         else { for (int64_t i = 0; i < nc * f; i++) cout[i] = cb[i]; fn_result_num(&res[1], cur_avg); }
     }
-    free(cb); free(sums); free(counts); free(label);
+    free(cb); free(sums); free(counts); free(label); free(seen);
     fn_free_doubles(obs, lo); fn_free_doubles(g, lg);
     return rc;
 }

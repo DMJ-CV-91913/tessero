@@ -157,6 +157,14 @@ that do not broadcast refused); reproducer `fuzz/corpus/routines/regress_E15_*` 
 |----|-----------|-----|-----|
 | E-15 | `np.simpson` (`np_numeric.c` `r_simpson`) | an n-D `x` was checked only along `axis` and then read with `y`'s shape: shorter in another dimension, it was read past its end (ASan heap-buffer-overflow in `rd_f64`); longer, its extra rows were ignored | `x` and `y` broadcast off the axis as in SciPy, and shapes that do not broadcast are refused. A 1-D `x`, or an `x` of `y`'s shape, takes the same path with the same arithmetic |
 
+Scheduled nightly `fuzz routines`, 21 and 22 Dec 2026 (`8d0bfd5e`): a libFuzzer timeout. Regression check in
+`tests/test_main.c` (in a child under an alarm); reproducer `fuzz/corpus/routines/regress_E16_*`
+(the CI input).
+
+| id | routine(s) | was | now |
+|----|-----------|-----|-----|
+| E-16 | `cluster.kmeans` (`scipy_cluster.c` `r_kmeans`) | the loop ends when the mean distortion changes by at most `thresh`: never for a negative `thresh` (the CI input), nor when rounding makes the code book alternate (values that differ only in their last digits). SciPy's loop is the same | it also ends one pass after an earlier code book comes back, when later passes can only repeat. Unchanged wherever it returned before |
+
 Batch D (`scipy_csgraph.c`, `np_linalg.c`, `cxx/dist_disc.cpp`, vendored `xsf/specfun/specfun.h`). Regression checks in
 `tests/test_main.c` (`test_fuzz_batch_d`); reproducers `fuzz/corpus/routines/D-*` (default table; each fails on the
 unpatched tree and replays clean). `scipy_csgraph.c` is off the `float-cast-overflow` suppression list.
