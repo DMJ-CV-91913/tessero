@@ -3253,6 +3253,31 @@ int r_page_trend_test(const void *, const tsr_arg *a, int n, tsr_result *res, in
 
 /* ================================================================ poisson_means_test */
 
+/* the sum of p1[i] p2[j] over the counts lb1 + i, lb2 + j (not both lb 0) with pivot <= tlo or >= thi (NaN: never):
+   the pivot grows with i, so for each j they are a lower and an upper run of p1 */
+double pmt_tails(const vector<double> &p1, const vector<double> &p2, double lb1, double lb2, double n1, double n2,
+                 double diff, double tlo, double thi)
+{
+    const int64_t m1 = (int64_t)p1.size(), m2 = (int64_t)p2.size();
+    vector<double> below((size_t)m1 + 1), above((size_t)m1 + 1), term((size_t)m2);
+    for (int64_t i = 0; i < m1; i++) below[i + 1] = below[i] + p1[i];
+    for (int64_t i = m1; i > 0; i--) above[i - 1] = above[i] + p1[i - 1];
+    int64_t lo = 0, hi = m1;                              /* i < lo and i >= hi count */
+    for (int64_t j = 0; j < m2; j++) {
+        const double l2 = (lb2 + (double)j) / n2;
+        const auto pivot = [&](int64_t i) {
+            const double l1 = (lb1 + (double)i) / n1;
+            return (l1 - l2 - diff) / std::sqrt(l1 / n1 + l2 / n2);
+        };
+        while (lo < m1 && pivot(lo) <= tlo) lo++;
+        while (lo > 0 && !(pivot(lo - 1) <= tlo)) lo--;
+        while (hi > 0 && pivot(hi - 1) >= thi) hi--;
+        while (hi < m1 && !(pivot(hi) >= thi)) hi++;
+        term[j] = p2[j] * (lo < hi ? below[lo] + above[hi] : below[m1]);
+    }
+    return psum(term);
+}
+
 /* poisson_means_test(k1, n1, k2, n2, *, diff=0, alternative='two-sided') */
 int r_poisson_means_test(const void *, const tsr_arg *a, int n, tsr_result *res, int)
 {
@@ -3279,27 +3304,32 @@ int r_poisson_means_test(const void *, const tsr_arg *a, int n, tsr_result *res,
     const tsd::Dist *po = tsd::find("poisson");
     const double x1_lb = tsd::call(po, DM_PPF, 1e-10, {nl1, 0.0}), x1_ub = tsd::call(po, DM_PPF, 1 - 1e-16, {nl1, 0.0});
     const double x2_lb = tsd::call(po, DM_PPF, 1e-10, {nl2, 0.0}), x2_ub = tsd::call(po, DM_PPF, 1 - 1e-16, {nl2, 0.0});
-    vector<double> x1, x2;
-    for (double v = x1_lb; v < x1_ub + 1; v += 1) x1.push_back(v);
-    for (double v = x2_lb; v < x2_ub + 1; v += 1) x2.push_back(v);
-    vector<double> p1(x1.size()), p2(x2.size());
-    for (size_t i = 0; i < x1.size(); i++) p1[i] = tsd::call(po, DM_PDF, x1[i], {nl1, 0.0});
-    for (size_t j = 0; j < x2.size(); j++) p2[j] = tsd::call(po, DM_PDF, x2[j], {nl2, 0.0});
-    vector<double> sel;
-    for (size_t j = 0; j < x2.size(); j++) {
-        const double l2 = x2[j] / n2;
-        for (size_t i = 0; i < x1.size(); i++) {
-            const double l1 = x1[i] / n1;
-            const double t = (l1 - l2 - diff) / std::sqrt(l1 / n1 + l2 / n2);
-            bool ind;
-            if (alternative == "two-sided") ind = std::fabs(t) >= std::fabs(t_k1k2);
-            else if (alternative == "less") ind = t <= t_k1k2;
-            else ind = t >= t_k1k2;
-            if (ind) sel.push_back(p1[i] * p2[j]);
+    /* the lengths of numpy.arange(lb, ub + 1); past 2^21 counts a side it is a MemoryError, as in NumPy */
+    const double m1 = x1_ub + 1 - x1_lb, m2 = x2_ub + 1 - x2_lb;
+    if (m1 != m1 || m2 != m2) return fail("arange: cannot compute length");
+    if (m1 > 2097152.0 || m2 > 2097152.0) { fn_set_error("Unable to allocate memory for %.4g x %.4g counts", m2, m1); return TSR_ENOMEM; }
+    vector<double> p1((size_t)std::max(m1, 0.0)), p2((size_t)std::max(m2, 0.0));
+    for (size_t i = 0; i < p1.size(); i++) p1[i] = tsd::call(po, DM_PDF, x1_lb + (double)i, {nl1, 0.0});
+    for (size_t j = 0; j < p2.size(); j++) p2[j] = tsd::call(po, DM_PDF, x2_lb + (double)j, {nl2, 0.0});
+    const bool two = alternative == "two-sided", less = alternative == "less";
+    const double at = std::fabs(t_k1k2);
+    double pvalue;
+    if (m1 * m2 <= 16777216.0) {                          /* SciPy's sum over every pair, in its order */
+        vector<double> sel;
+        for (size_t j = 0; j < p2.size(); j++) {
+            const double l2 = (x2_lb + (double)j) / n2;
+            for (size_t i = 0; i < p1.size(); i++) {
+                const double l1 = (x1_lb + (double)i) / n1;
+                const double t = (l1 - l2 - diff) / std::sqrt(l1 / n1 + l2 / n2);
+                if (two ? std::fabs(t) >= at : less ? t <= t_k1k2 : t >= t_k1k2) sel.push_back(p1[i] * p2[j]);
+            }
         }
+        pvalue = psum(sel);
+    } else {
+        pvalue = pmt_tails(p1, p2, x1_lb, x2_lb, n1, n2, diff, two ? -at : less ? t_k1k2 : NaN, two ? at : less ? NaN : t_k1k2);
     }
     fn_result_num(&res[0], t_k1k2);
-    fn_result_num(&res[1], psum(sel));
+    fn_result_num(&res[1], pvalue);
     return TSR_OK;
 }
 

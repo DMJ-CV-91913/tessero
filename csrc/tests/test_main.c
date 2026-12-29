@@ -2180,6 +2180,35 @@ static void test_fuzz_batch_b(void)
               "E-16 kmeans returns for a negative thresh and for an alternating code book (status %d)", kst);
     }
 #endif
+
+    /* E-17: poisson_means_test on 1.8e11 pairs of counts; against SciPy's p-value, which sums every pair (2.2e7) in
+       its own order (terms of size k ln k); a range past 2^21 counts a side, where SciPy's pair matrix is a
+       MemoryError; and counts whose Poisson quantiles are NaN, where SciPy's arange raises ValueError */
+#if !defined(_WIN32)
+    {
+        fflush(NULL);
+        const pid_t pp = fork();
+        if (pp == 0) {
+            alarm(20);
+            tsr_result pr[2];
+            const int id = tsr_fn_find("stats.poisson_means_test");
+            tsr_arg pa[5] = {arg_num(4e9), arg_num(3), arg_int(12), arg_int(65), arg_int(12)};
+            if (id < 0 || tsr_fn_routine(id, 5, pa, 2, pr) != 0) _exit(3);
+            if (!CLOSE(pr[0].num, (4e9 / 3 - 12.0 / 65 - 12) / sqrt(4e9 / 9 + 12.0 / 4225), 1e-15) || pr[1].num != 0) _exit(4);
+            tsr_arg pb[5] = {arg_num(100000), arg_num(1), arg_num(102700), arg_num(1), arg_num(0)};
+            const double want = 2.0032475976910694e-09, lim = 8 * 1e5 * log(1e5) * 0x1p-52;
+            if (tsr_fn_routine(id, 5, pb, 2, pr) != 0 || !(fabs(pr[1].num - want) <= lim * want)) _exit(5);
+            pb[0] = arg_num(2.2e10); pb[2] = arg_num(2.2e10);
+            if (tsr_fn_routine(id, 5, pb, 2, pr) != TSR_ENOMEM) _exit(6);
+            pb[0] = arg_num(1e12); pb[2] = arg_num(1e12);
+            if (tsr_fn_routine(id, 5, pb, 2, pr) != TSR_EARG) _exit(7);
+            _exit(0);
+        }
+        int pst = -1;
+        CHECK(pp > 0 && waitpid(pp, &pst, 0) == pp && WIFEXITED(pst) && WEXITSTATUS(pst) == 0,
+              "E-17 poisson_means_test returns for large counts (status %d)", pst);
+    }
+#endif
 }
 
 /* fuzz batch C: interpolate.splantider/splder/insert/spalde/NdPPoly/NdBSpline and the hierarchy routines trusted

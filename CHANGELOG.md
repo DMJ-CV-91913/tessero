@@ -22,6 +22,11 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
   changes by at most `thresh`, which never happens for a negative `thresh`, or when rounding makes the code book
   alternate between two states (values that differ only in their last digits). It now also ends when an earlier code
   book comes back, since later passes can only repeat.
+- **`stats.poisson_means_test` handles counts into the billions** (no change up to about 75,000 events a side): it
+  visited every pair of the two ranges of counts, so its time and memory grew with their product and billions of
+  events never finished. Larger inputs now take each range once; past about 2.1e10 events a side (while the Poisson
+  quantiles are still finite) it raises a `MemoryError`, as SciPy's pair matrix does, and where they are NaN both
+  raise an argument error.
 - **`np.simpson` broadcasts an n-D `x` against `y`, as SciPy does** (no change for a 1-D `x` or an `x` of `y`'s
   shape): only the length along `axis` was checked. An `x` shorter than `y` in another dimension was read past its
   end, and one longer than `y` there lost its extra rows. `y` of shape (3, 5) with `x` of shape (1, 5) now gives
