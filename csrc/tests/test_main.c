@@ -2209,6 +2209,32 @@ static void test_fuzz_batch_b(void)
               "E-17 poisson_means_test returns for large counts (status %d)", pst);
     }
 #endif
+
+    /* E-18: np.round of a uint8 array with decimals below -308: 10**|decimals| overflows to inf, so rint(x / inf) *
+       inf is NaN and the cast to uint8 was undefined (UBSan float-cast-overflow in the nightly fuzz routines; the CI
+       input was a 0-d uint8 0 with decimals = -4097). Every value rounds to 0, as NumPy returns */
+    {
+        uint8_t u8v[4] = {0, 1, 250, 255}, u8z = 0;
+        const int64_t ush[1] = {4}, udec[3] = {-308, -309, -4097};
+        const int uid = tsr_fn_find("np.round");
+        int uok = uid >= 0;
+        for (int c = 0; uok && c < 3; c++) {
+            tsr_arg ua[2] = {arg_arr_dt(u8v, TSR_U8, 1, ush), arg_int(udec[c])};
+            if (tsr_fn_routine(uid, 2, ua, 1, r) != 0) { uok = 0; break; }
+            const uint8_t *o = (const uint8_t *)r[0].arr.data;
+            uok = r[0].kind == 3 && r[0].arr.dtype == TSR_U8 && r[0].arr.shape[0] == 4 &&
+                  o[0] == 0 && o[1] == 0 && o[2] == 0 && o[3] == 0;
+            free_results(r, 1);
+        }
+        CHECK(uok, "E-18 round(uint8, decimals below -308) is all zeros, as NumPy returns");
+        tsr_arg uz[2] = {arg_arr_dt(&u8z, TSR_U8, 0, NULL), arg_int(-4097)};
+        if (uid >= 0 && tsr_fn_routine(uid, 2, uz, 1, r) == 0) {
+            CHECK((r[0].kind == 5 && r[0].ival == 0) ||
+                  (r[0].kind == 3 && r[0].arr.dtype == TSR_U8 && *(const uint8_t *)r[0].arr.data == 0),
+                  "E-18 round(uint8 0-d 0, -4097) is 0, the nightly fuzz input");
+            free_results(r, 1);
+        } else CHECK(0, "E-18 round(uint8 0-d 0, -4097) failed: %s", tsr_fn_error());
+    }
 }
 
 /* fuzz batch C: interpolate.splantider/splder/insert/spalde/NdPPoly/NdBSpline and the hierarchy routines trusted

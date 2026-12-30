@@ -3521,8 +3521,13 @@ static int r_round(const void *ctx, const tsr_arg *args, int nargs, tsr_result *
         int32_t *p = (int32_t *)z.a.data;                  /* rounding up past INT32_MAX wraps as an int32 store */
         for (int64_t i = 0; i < n; i++) p[i] = isfinite(f) ? (int32_t)(uint32_t)(uint64_t)fn_dbl_i64(rint((double)p[i] / f) * f, 0) : 0;
     } else if (dt == TSR_U8) {
+        /* |decimals| > 308: 10**|decimals| is inf, so rint(x / inf) * inf is NaN; every value rounds to 0 */
         uint8_t *p = (uint8_t *)z.a.data;
-        for (int64_t i = 0; i < n; i++) { double r = rint((double)p[i] / f) * f; p[i] = (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r); }
+        for (int64_t i = 0; i < n; i++) {
+            if (!isfinite(f)) { p[i] = 0; continue; }
+            double r = rint((double)p[i] / f) * f;
+            p[i] = (uint8_t)(r < 0 ? 0 : r > 255 ? 255 : r);
+        }
     }
     return own_emit(&res[0], &z);
 }

@@ -18,6 +18,10 @@ minor releases and are always listed; see `docs/operations/upgrading.md`).
 
 ### Fixed
 
+- **`np.round` of a `uint8` array with `decimals` below -308 rounds every value to 0 without an undefined cast** (the
+  result was already 0 wherever the cast happened to produce it): `10**|decimals|` overflows to infinity, so
+  `rint(x / inf) * inf` was NaN, and casting NaN to `uint8` is undefined behaviour (UBSan flagged it in the nightly
+  fuzz routines; a release build returned 0).
 - **`cluster.kmeans` always returns** (no change wherever it returned before): the loop ends when the mean distortion
   changes by at most `thresh`, which never happens for a negative `thresh`, or when rounding makes the code book
   alternate between two states (values that differ only in their last digits). It now also ends when an earlier code
