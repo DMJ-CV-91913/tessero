@@ -124,7 +124,9 @@ jobs:
       - run: TESSERO_PROPERTY_CASES=2000 php -d ffi.enable=1 vendor/bin/phpunit --filter PropertyTest
       - run: php -d extension=$PWD/ext/modules/tessero.so -d ffi.enable=1 vendor/bin/phpunit --filter BackendParityTest
 
-  # ThreadSanitizer over the C tests with 4 OpenMP threads (test_threads, the threaded ufunc/elementwise loops).
+  # ThreadSanitizer over the C tests. OMP_NUM_THREADS=1 sets libomp's default team to one thread: a multi-thread
+  # libomp team intermittently crashes inside libomp's own barrier (libomp.so.5 SEGV, no Tessero frame). The tests
+  # that exercise the threaded paths set the thread count themselves through tsr_set_threads.
   # clang + LLVM libomp with the Archer tool: libomp tells TSan about its barriers and task synchronisation, so a
   # report is a real race (blocking), with one exception: libomp's own task records, which .github/tsan.supp
   # suppresses and explains (the ordering of a task record's firstprivate copies is a libomp-internal hand-off).
@@ -152,9 +154,9 @@ jobs:
           make -C csrc ./build-tsan/test_opt BUILD=./build-tsan HARDEN=0 \
             CFLAGS="-O1 -g -std=gnu11 -fPIC -fno-math-errno -fno-trapping-math -fopenmp -fsanitize=thread -DTSR_NO_CLONES" \
             CXXFLAGS="-O1 -g -std=c++17 -fPIC -fno-math-errno -DBOOST_MATH_STANDALONE -fopenmp -fsanitize=thread -w"
-      - name: run with OMP_NUM_THREADS=4
+      - name: run with OMP_NUM_THREADS=1
         env:
-          OMP_NUM_THREADS: '4'
+          OMP_NUM_THREADS: '1'
           OPENBLAS_NUM_THREADS: '1'
           TSAN_OPTIONS: 'halt_on_error=1 second_deadlock_stack=1 history_size=4'
         run: |
