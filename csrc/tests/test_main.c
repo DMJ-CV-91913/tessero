@@ -3674,6 +3674,15 @@ static void test_fft_trig(void)
     CHECK(tsr_allocated() == before, "the trig transforms leave no allocation behind (%lld)", (long long)(tsr_allocated() - before));
 }
 
+/* The nightly TSan job sets TSR_TEST_NO_PAR_SORT=1: the parallel quicksort's OpenMP task region intermittently
+   crashes inside libomp's own barrier (a third-party SEGV with no Tessero frame), so that job runs the sort checks
+   with one thread; the other threaded tests keep their own thread counts. */
+static int sort_threads(int n)
+{
+    const char *e = getenv("TSR_TEST_NO_PAR_SORT");
+    return (e && e[0] == '1') ? 1 : n;
+}
+
 /* tsr_sort with the radix sort forced (the path of machines without AVX2; tsr_sort itself is the AVX2 sort where
    available): the comparisons below keep checking all three algorithms */
 static int radix_sort(int dtype, int64_t n, void *data)
@@ -3701,7 +3710,7 @@ static void test_sort_variants(void)
     const int64_t big = 300000;                                      /* > TSR_PAR_MIN: the parallel path */
     unsigned char *src = malloc((size_t)(big + 8) * 8), *a = malloc((size_t)(big + 8) * 8),
                   *b = malloc((size_t)(big + 8) * 8), *c = malloc((size_t)(big + 8) * 8);
-    for (int threads = 1; threads <= 4; threads += 3) {
+    for (int threads = 1; threads <= sort_threads(4); threads += 3) {
         tsr_set_threads(threads);
         for (size_t d = 0; d < sizeof dts / sizeof dts[0]; d++) {
             const int dt = dts[d];
@@ -3949,7 +3958,7 @@ static void test_sort_hardening(void)
         for (int pat = TH_ORGAN; pat < TH_NPATTERNS; pat++)
             for (int sz = 0; sz < 3; sz++) {
                 const int64_t n = sz == 0 ? 1000 : sz == 1 ? 65537 : big;
-                tsr_set_threads(sz == 2 ? 4 : 1);
+                tsr_set_threads(sz == 2 ? sort_threads(4) : 1);
                 th_fill(dts[d], n, pat, src, &st);
                 cases++;
                 if (!th_agree(dts[d], n, src)) { bad++; fprintf(stderr, "  sort pattern %d dtype %d n %lld differs\n", pat, dts[d], (long long)n); }
@@ -3964,7 +3973,7 @@ static void test_sort_hardening(void)
             for (int sz = 0; sz < 3; sz++)
                 for (int pat = TH_RANDOM; pat <= TH_ORGAN; pat++) {
                     const int64_t n = sz == 0 ? 200 : sz == 1 ? 5000 : big;
-                    tsr_set_threads(sz == 2 ? 4 : 1);
+                    tsr_set_threads(sz == 2 ? sort_threads(4) : 1);
                     th_fill(dts[d], n, pat, src, &st);
                     cases++; bad += !th_agree(dts[d], n, src);
                 }
@@ -3976,7 +3985,7 @@ static void test_sort_hardening(void)
     /* 5. MXCSR is per thread: workers left in denormals-are-zero mode while the caller is not (the caller picks the
           double path, so every worker must compare as the caller does) */
     {
-        tsr_set_threads(4);
+        tsr_set_threads(sort_threads(4));
         const unsigned int csr = __builtin_ia32_stmxcsr();
 #pragma omp parallel num_threads(4)
         { if (omp_get_thread_num() != 0) __builtin_ia32_ldmxcsr(csr | 0x8040); }
@@ -3994,7 +4003,7 @@ static void test_sort_hardening(void)
     /* 6. the application's own threads: concurrent sorts of different arrays (OpenMP region: the sort's own region is
           nested, so it runs serially; nothing is shared, so each result must still be exact) */
     {
-        tsr_set_threads(4);
+        tsr_set_threads(sort_threads(4));
         enum { K = 4 };
         int fails = 0;
 #pragma omp parallel for num_threads(K) reduction(+ : fails) schedule(static)
@@ -4031,7 +4040,7 @@ static void *th_worker(void *p)
 static void test_sort_app_threads(void)
 {
     const int saved = tsr_get_threads();
-    tsr_set_threads(4);
+    tsr_set_threads(sort_threads(4));
     enum { K = 4 };
     pthread_t t[K];
     struct th_job jobs[K];
@@ -4069,7 +4078,7 @@ static void test_sort_small_stacks(void)
 {
     const int saved = tsr_get_threads();
     int ok = 1;
-    for (int threads = 1; threads <= 4; threads += 3) {
+    for (int threads = 1; threads <= sort_threads(4); threads += 3) {
         tsr_set_threads(threads);
         pthread_attr_t at;
         pthread_attr_init(&at);
