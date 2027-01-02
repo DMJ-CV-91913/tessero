@@ -88,7 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with: { php-version: '8.4', extensions: ffi, tools: phpize }
       - run: sudo apt-get update && sudo apt-get install -y liblapacke-dev libopenblas-dev
       - run: make -C csrc
@@ -115,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with: { php-version: '8.4', extensions: ffi, tools: 'phpize, composer:2.10.3' }
       - run: sudo apt-get update && sudo apt-get install -y liblapacke-dev libopenblas-dev
       - run: make -C csrc
@@ -207,7 +207,7 @@ jobs:
             exit 0
           fi
           echo "::error::valgrind exit status $rc"; exit 1
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with: { php-version: '8.4', extensions: ffi, tools: 'composer:2.10.3' }
       - name: memcheck over FFI parity (--module=special)
         env:
